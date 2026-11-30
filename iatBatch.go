@@ -228,6 +228,7 @@ func (iatBatch *IATBatch) build() error {
 
 	if originalControl != nil {
 		bc.CompanyIdentification = originalControl.CompanyIdentification
+		bc.MessageAuthenticationCode = originalControl.MessageAuthenticationCode
 	}
 
 	bc.ServiceClassCode = iatBatch.Header.ServiceClassCode

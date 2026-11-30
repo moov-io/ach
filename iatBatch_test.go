@@ -2285,3 +2285,12 @@ func TestIATAddendaSequenceAfterCorrection(t *testing.T) {
 		t.Fatalf("%T: %s", err, err)
 	}
 }
+
+func TestIATBatch__CreateKeepsMessageAuthenticationCode(t *testing.T) {
+	iatBatch := mockIATBatch(t)
+	iatBatch.GetControl().MessageAuthenticationCode = "3FE106CF"
+
+	require.NoError(t, iatBatch.Create())
+	require.Equal(t, "3FE106CF", iatBatch.GetControl().MessageAuthenticationCode)
+	require.Equal(t, "3FE106CF           ", iatBatch.GetControl().String()[54:73])
+}
