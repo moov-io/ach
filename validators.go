@@ -520,6 +520,11 @@ func CheckRoutingNumber(routingNumber string) error {
 	if n := utf8.RuneCountInString(routingNumber); n != 9 {
 		return fmt.Errorf("invalid routing number length of %d", n)
 	}
+	for _, r := range routingNumber {
+		if r < '0' || r > '9' {
+			return errors.New("routing number must contain only digits")
+		}
+	}
 
 	check := CalculateCheckDigit(routingNumber)
 	last := int(routingNumber[len(routingNumber)-1]) - 48 // ASCII 0 is 48 decimal
