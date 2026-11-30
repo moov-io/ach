@@ -480,6 +480,10 @@ func (batch *Batch) build() error {
 
 		// build a BatchControl record
 		bc := NewBatchControl()
+		// The Message Authentication Code isn't derived from the batch, so keep the one that was set
+		if batch.Control != nil {
+			bc.MessageAuthenticationCode = batch.Control.MessageAuthenticationCode
+		}
 		bc.ServiceClassCode = batch.Header.ServiceClassCode
 		bc.CompanyIdentification = batch.Header.CompanyIdentification
 		bc.ODFIIdentification = batch.Header.ODFIIdentification

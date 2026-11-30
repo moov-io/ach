@@ -2106,3 +2106,15 @@ func TestBatch__RecreateWithDebitAndCreditOffsets(t *testing.T) {
 		require.Equal(t, 100000500, b.Control.TotalCreditEntryDollarAmount)
 	}
 }
+
+func TestBatch__CreateKeepsMessageAuthenticationCode(t *testing.T) {
+	b := NewBatchPPD(mockBatchPPDHeader())
+	b.AddEntry(mockPPDEntryDetail())
+	b.GetControl().MessageAuthenticationCode = "3FE106CF"
+
+	for i := 0; i < 2; i++ {
+		require.NoError(t, b.Create())
+		require.Equal(t, "3FE106CF", b.GetControl().MessageAuthenticationCode)
+		require.Equal(t, "3FE106CF           ", b.GetControl().String()[54:73])
+	}
+}

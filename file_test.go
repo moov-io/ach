@@ -3178,3 +3178,22 @@ func TestFileFromJSON_OmitsOptionalCreateFields(t *testing.T) {
 	require.NoError(t, file.Create())
 	require.NoError(t, file.Validate())
 }
+
+func TestFile__JSONKeepsMessageAuthenticationCode(t *testing.T) {
+	f := mockFilePPD(t)
+	f.Batches[0].GetControl().MessageAuthenticationCode = "3FE106CF"
+
+	bs, err := json.Marshal(f)
+	require.NoError(t, err)
+	require.Contains(t, string(bs), `"messageAuthentication":"3FE106CF"`)
+
+	file, err := FileFromJSON(bs)
+	require.NoError(t, err)
+	require.Equal(t, "3FE106CF", file.Batches[0].GetControl().MessageAuthenticationCode)
+
+	var buf bytes.Buffer
+	require.NoError(t, NewWriter(&buf).Write(file))
+	lines := strings.Split(buf.String(), "\n")
+	require.Equal(t, "8", lines[3][:1])
+	require.Equal(t, "3FE106CF           ", lines[3][54:73])
+}
