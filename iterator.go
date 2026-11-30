@@ -19,10 +19,12 @@ package ach
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"io"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/moov-io/base"
 )
@@ -42,11 +44,66 @@ func NewIterator(r io.Reader) *Iterator {
 	reader := NewReader(strings.NewReader("")) // the input is not used, we rely on .readLine()
 	reader.skipBatchAccumulation = true        // don't call .AddBatch(..)
 
+	scanner := bufio.NewScanner(r)
+	scanner.Split(scanRecords)
+
 	out := &Iterator{
 		reader:  reader,
-		scanner: bufio.NewScanner(r),
+		scanner: scanner,
 	}
 	return out
+}
+
+// scanRecords splits the input the way Reader.Read does: a record ends at a line break or
+// after RecordLength characters. So a file without line breaks is read one record at a time,
+// and no record is longer than RecordLength. Line breaks between records are skipped.
+func scanRecords(data []byte, atEOF bool) (advance int, token []byte, err error) {
+	start := 0
+	for start < len(data) && (data[start] == '\n' || data[start] == '\r') {
+		start++
+	}
+	rest := data[start:]
+
+	// Most files have a line break after each record, within RecordLength+1 bytes.
+	head := rest
+	if len(head) > RecordLength+1 {
+		head = head[:RecordLength+1]
+	}
+	if i := indexLineBreak(head); i >= 0 {
+		return start + i + 1, rest[:i], nil
+	}
+
+	runes := 0
+	for i := 0; i < len(rest); {
+		c := rest[i]
+		if c == '\n' || c == '\r' {
+			return start + i + 1, rest[:i], nil
+		}
+		size := 1
+		if c >= utf8.RuneSelf {
+			if !atEOF && !utf8.FullRune(rest[i:]) {
+				break // read more input to decode this character
+			}
+			_, size = utf8.DecodeRune(rest[i:])
+		}
+		i += size
+		runes++
+		if runes == RecordLength {
+			return start + i, rest[:i], nil
+		}
+	}
+	if atEOF && len(rest) > 0 {
+		return len(data), rest, nil
+	}
+	return start, nil, nil
+}
+
+func indexLineBreak(b []byte) int {
+	i := bytes.IndexByte(b, '\n')
+	if j := bytes.IndexByte(b, '\r'); j >= 0 && (i < 0 || j < i) {
+		i = j
+	}
+	return i
 }
 
 // SetValidation configures validation options for the iterator's internal reader.
