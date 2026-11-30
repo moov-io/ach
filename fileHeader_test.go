@@ -650,6 +650,13 @@ func TestFHImmediateOriginInvalidChecksum(t *testing.T) {
 	}
 }
 
+func TestFHImmediateDestinationNotDigits(t *testing.T) {
+	fh := mockFileHeader()
+	fh.ImmediateDestination = "ABCDEFGH/"
+	err := fh.Validate()
+	require.ErrorContains(t, err, "routing number must contain only digits")
+}
+
 func TestFHImmediateDestinationInvalidChecksum(t *testing.T) {
 	fh := mockFileHeader()
 	fh.ImmediateDestination = "121042880"

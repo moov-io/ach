@@ -50,6 +50,24 @@ func TestValidators__checkDigit(t *testing.T) {
 	}
 }
 
+func TestValidators__CheckRoutingNumber(t *testing.T) {
+	require.NoError(t, CheckRoutingNumber("073000228"))
+
+	cases := map[string]string{
+		"ABCDEFGH/": "routing number must contain only digits",
+		"1234567A/": "routing number must contain only digits",
+		"07300022/": "routing number must contain only digits",
+		"0730002a8": "routing number must contain only digits",
+		"073000221": "routing number checksum mismatch: expected 8 but got 1",
+		"07300022":  "invalid routing number length of 8",
+	}
+	for rtn, msg := range cases {
+		err := CheckRoutingNumber(rtn)
+		require.Error(t, err, rtn)
+		require.Contains(t, err.Error(), msg, rtn)
+	}
+}
+
 func TestValidators__isCreditCardYear(t *testing.T) {
 	cases := map[string]bool{
 		// invalid (or out of range until 2051 or 2100-2117)
