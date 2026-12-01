@@ -3197,3 +3197,124 @@ func TestFile__JSONKeepsMessageAuthenticationCode(t *testing.T) {
 	require.Equal(t, "8", lines[3][:1])
 	require.Equal(t, "3FE106CF           ", lines[3][54:73])
 }
+
+func TestFileFromJSON_PPDAddenda02WithoutCategory(t *testing.T) {
+	file := mockFilePPD(t)
+	bs, err := json.Marshal(file)
+	require.NoError(t, err)
+
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(bs, &raw))
+
+	batches, ok := raw["batches"].([]any)
+	require.True(t, ok)
+	require.NotEmpty(t, batches)
+	batch, ok := batches[0].(map[string]any)
+	require.True(t, ok)
+	entries, ok := batch["entryDetails"].([]any)
+	require.True(t, ok)
+	require.NotEmpty(t, entries)
+	entry, ok := entries[0].(map[string]any)
+	require.True(t, ok)
+
+	delete(entry, "category")
+	entry["addendaRecordIndicator"] = 1
+
+	addendaBS, err := json.Marshal(mockAddenda02())
+	require.NoError(t, err)
+	var addenda map[string]any
+	require.NoError(t, json.Unmarshal(addendaBS, &addenda))
+	entry["addenda02"] = addenda
+
+	out, err := json.Marshal(raw)
+	require.NoError(t, err)
+
+	_, err = FileFromJSON(out)
+	require.Error(t, err)
+	require.True(t, base.Match(err, ErrBatchAddendaCategory), err)
+}
+
+func TestFileFromJSON_ReturnWithoutCategory(t *testing.T) {
+	src, err := readACHFilepath(filepath.Join("test", "testdata", "return-WEB.ach"))
+	require.NoError(t, err)
+
+	bs, err := json.Marshal(src)
+	require.NoError(t, err)
+	bs = removeJSONCategory(t, bs)
+
+	file, err := FileFromJSON(bs)
+	require.NoError(t, err)
+	require.NotEmpty(t, file.Batches)
+	for _, batch := range file.Batches {
+		entries := batch.GetEntries()
+		require.NotEmpty(t, entries)
+		for _, entry := range entries {
+			require.Equal(t, CategoryReturn, entry.Category)
+			require.NotNil(t, entry.Addenda99)
+		}
+	}
+	require.NoError(t, file.Validate())
+}
+
+func TestFileFromJSON_NOCWithoutCategory(t *testing.T) {
+	src, err := readACHFilepath(filepath.Join("test", "testdata", "cor-example.ach"))
+	require.NoError(t, err)
+
+	bs, err := json.Marshal(src)
+	require.NoError(t, err)
+	bs = removeJSONCategory(t, bs)
+
+	file, err := FileFromJSON(bs)
+	require.NoError(t, err)
+	require.NotEmpty(t, file.Batches)
+	for _, batch := range file.Batches {
+		entries := batch.GetEntries()
+		require.NotEmpty(t, entries)
+		for _, entry := range entries {
+			require.Equal(t, CategoryNOC, entry.Category)
+			require.NotNil(t, entry.Addenda98)
+		}
+	}
+	require.NoError(t, file.Validate())
+}
+
+func TestFileFromJSON_ForwardWithoutCategory(t *testing.T) {
+	src := mockFilePPD(t)
+	bs, err := json.Marshal(src)
+	require.NoError(t, err)
+	bs = removeJSONCategory(t, bs)
+
+	file, err := FileFromJSON(bs)
+	require.NoError(t, err)
+	require.NotEmpty(t, file.Batches)
+	for _, batch := range file.Batches {
+		for _, entry := range batch.GetEntries() {
+			require.Equal(t, CategoryForward, entry.Category)
+		}
+	}
+	require.NoError(t, file.Validate())
+}
+
+func removeJSONCategory(t *testing.T, bs []byte) []byte {
+	t.Helper()
+	var raw any
+	require.NoError(t, json.Unmarshal(bs, &raw))
+	removeJSONCategoryValue(raw)
+	out, err := json.Marshal(raw)
+	require.NoError(t, err)
+	return out
+}
+
+func removeJSONCategoryValue(v any) {
+	switch x := v.(type) {
+	case map[string]any:
+		delete(x, "category")
+		for _, child := range x {
+			removeJSONCategoryValue(child)
+		}
+	case []any:
+		for _, child := range x {
+			removeJSONCategoryValue(child)
+		}
+	}
+}

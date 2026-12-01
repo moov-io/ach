@@ -2,6 +2,10 @@
 
 Please refer to the [Github Releases](https://github.com/moov-io/ach/releases) page for future updates.
 
+IMPROVEMENTS
+
+- file: During JSON decode, set an empty entry Category to Forward. If the entry has Addenda98 or Addenda98Refused, set Category to NOC. If the entry has Addenda99, set Category to Return. This change tightens validation. A file that passed /validate before can fail now.
+
 ## v1.50.0 (Released 2025-06-09)
 
 ADDITIONS

@@ -50,6 +50,7 @@ func TestIssue1024__Read(t *testing.T) {
 	// populated equal to the traceNumber of the entry
 	ed := entries[0]
 	require.Equal(t, "084106760000001", ed.TraceNumber)
+	require.Equal(t, ach.CategoryReturn, ed.Category)
 	require.NotNil(t, ed.Addenda99)
 	require.Equal(t, "084106760000001", ed.Addenda99.TraceNumber)
 }
