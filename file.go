@@ -295,6 +295,33 @@ func setEntryRecordType(e *EntryDetail) {
 	if e.Addenda99Contested != nil {
 		e.Addenda99Contested.TypeCode = "99"
 	}
+
+	// NewEntryDetail sets CategoryForward, but JSON decoding leaves Category
+	// empty when the field is omitted. addendaFieldInclusion switches on
+	// Category, and an empty value matches no case, so the inclusion checks
+	// do not run. Set a default from the addenda that are present.
+	if e.Category == "" {
+		e.Category = defaultEntryCategory(e)
+	}
+}
+
+// defaultEntryCategory returns the Category that matches the addenda on e.
+// Addenda98 and Addenda98Refused are Notification of Change records.
+// Addenda99 and the dishonored or contested forms are return records.
+// The reader sets the same values when it parses those addenda from a file.
+func defaultEntryCategory(e *EntryDetail) string {
+	switch {
+	case e.Addenda98 != nil || e.Addenda98Refused != nil:
+		return CategoryNOC
+	case e.Addenda99Dishonored != nil:
+		return CategoryDishonoredReturn
+	case e.Addenda99Contested != nil:
+		return CategoryDishonoredReturnContested
+	case e.Addenda99 != nil:
+		return CategoryReturn
+	default:
+		return CategoryForward
+	}
 }
 
 func setADVEntryRecordType(e *ADVEntryDetail) {
@@ -303,6 +330,8 @@ func setADVEntryRecordType(e *ADVEntryDetail) {
 	}
 	if e.Addenda99 == nil {
 		e.Category = CategoryForward
+	} else if e.Category == "" {
+		e.Category = CategoryReturn
 	}
 }
 
@@ -347,6 +376,20 @@ func setIATEntryRecordType(e *IATEntryDetail) {
 	}
 	if e.Addenda99 != nil {
 		e.Addenda99.TypeCode = "99"
+	}
+
+	// NewIATEntryDetail sets CategoryForward, but JSON decoding leaves
+	// Category empty when the field is omitted. Set a default from the
+	// addenda that are present, as the reader does for IAT NOC and returns.
+	if e.Category == "" {
+		switch {
+		case e.Addenda98 != nil:
+			e.Category = CategoryNOC
+		case e.Addenda99 != nil:
+			e.Category = CategoryReturn
+		default:
+			e.Category = CategoryForward
+		}
 	}
 }
 
