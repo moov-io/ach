@@ -222,3 +222,68 @@ func TestAddenda05_PaymentRelatedInformation_Length(t *testing.T) {
 	require.ErrorContains(t, err, "PaymentRelatedInformation")
 	require.ErrorContains(t, err, "exceeds the Nacha field length")
 }
+
+// TestAddenda05_PreserveSpacesPaymentRelatedInformation verifies that leading
+// and trailing whitespace in PaymentRelatedInformation is retained when
+// ValidateOpts.PreserveSpaces is true.
+// See: https://github.com/moov-io/ach/issues/1984
+func TestAddenda05_PreserveSpacesPaymentRelatedInformation(t *testing.T) {
+	// PaymentRelatedInformation is positions 4-83 (80 characters).
+	// 2 leading spaces + 12-character payload + 66 trailing spaces = 80
+	infoWithSpaces := "  PAYMENT INFO" + strings.Repeat(" ", 66)
+	if len(infoWithSpaces) != 80 {
+		t.Fatalf("test setup: infoWithSpaces length is %d, want 80", len(infoWithSpaces))
+	}
+
+	line := "705" + infoWithSpaces + "00010000001"
+	if len(line) != 94 {
+		t.Fatalf("test setup: line length is %d, want 94", len(line))
+	}
+
+	t.Run("PreserveSpaces=true keeps whitespace", func(t *testing.T) {
+		addenda05 := NewAddenda05()
+		addenda05.SetValidation(&ValidateOpts{PreserveSpaces: true})
+		addenda05.Parse(line)
+
+		if addenda05.PaymentRelatedInformation != infoWithSpaces {
+			t.Errorf("PaymentRelatedInformation = %q, want %q", addenda05.PaymentRelatedInformation, infoWithSpaces)
+		}
+		if len(addenda05.PaymentRelatedInformation) != 80 {
+			t.Errorf("PaymentRelatedInformation length = %d, want 80", len(addenda05.PaymentRelatedInformation))
+		}
+		if addenda05.String() != line {
+			t.Errorf("String() = %q, want %q", addenda05.String(), line)
+		}
+	})
+
+	t.Run("PreserveSpaces=false trims whitespace", func(t *testing.T) {
+		addenda05 := NewAddenda05()
+		addenda05.Parse(line)
+
+		want := "PAYMENT INFO"
+		if addenda05.PaymentRelatedInformation != want {
+			t.Errorf("PaymentRelatedInformation = %q, want %q", addenda05.PaymentRelatedInformation, want)
+		}
+	})
+
+	t.Run("via Reader with PreserveSpaces", func(t *testing.T) {
+		r := NewReader(strings.NewReader(line))
+		r.SetValidation(&ValidateOpts{PreserveSpaces: true})
+		r.addCurrentBatch(NewBatchPPD(mockBatchPPDHeader()))
+		entry := mockPPDEntryDetail()
+		entry.AddendaRecordIndicator = 1
+		r.currentBatch.AddEntry(entry)
+		r.line = line
+		if err := r.parseAddenda(); err != nil {
+			t.Fatalf("parseAddenda: %v", err)
+		}
+		record := r.currentBatch.GetEntries()[0].Addenda05[0]
+
+		if record.PaymentRelatedInformation != infoWithSpaces {
+			t.Errorf("PaymentRelatedInformation = %q, want %q", record.PaymentRelatedInformation, infoWithSpaces)
+		}
+		if len(record.PaymentRelatedInformation) != 80 {
+			t.Errorf("PaymentRelatedInformation length = %d, want 80", len(record.PaymentRelatedInformation))
+		}
+	})
+}

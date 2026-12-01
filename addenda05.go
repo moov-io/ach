@@ -18,7 +18,6 @@
 package ach
 
 import (
-	"strings"
 	"unicode/utf8"
 )
 
@@ -71,7 +70,7 @@ func (addenda05 *Addenda05) Parse(record string) {
 
 func (addenda05 *Addenda05) parseASCII(record string) {
 	addenda05.TypeCode = record[1:3]
-	addenda05.PaymentRelatedInformation = strings.TrimSpace(record[3:83])
+	addenda05.PaymentRelatedInformation = addenda05.parseStringFieldWithOpts(record[3:83], addenda05.validateOpts)
 	addenda05.SequenceNumber = addenda05.parseNumField(record[83:87])
 	addenda05.EntryDetailSequenceNumber = addenda05.parseNumField(record[87:94])
 }
@@ -109,7 +108,7 @@ func (addenda05 *Addenda05) parseRuneSafe(record string) {
 			addenda05.TypeCode = reset()
 		case 83:
 			// 4-83 Based on the information entered (04-83) 80 alphanumeric
-			addenda05.PaymentRelatedInformation = strings.TrimSpace(reset())
+			addenda05.PaymentRelatedInformation = addenda05.parseStringFieldWithOpts(reset(), addenda05.validateOpts)
 		case 87:
 			// 84-87 SequenceNumber is consecutively assigned to each Addenda05 Record following
 			// an Entry Detail Record
