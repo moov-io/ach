@@ -20,11 +20,14 @@ package ach
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/moov-io/base"
 	"github.com/stretchr/testify/require"
@@ -246,29 +249,65 @@ func TestIterator(t *testing.T) {
 		require.Nil(t, entry)
 	})
 
-	t.Run("scanner error on overlong line", func(t *testing.T) {
-		// bufio.Scanner stops permanently on any line over bufio.MaxScanTokenSize,
-		// so the iterator must surface the error instead of reporting a clean end of file.
+	t.Run("line longer than the scanner buffer", func(t *testing.T) {
+		// Records are read at most RecordLength characters at a time, as Reader.Read does,
+		// so a line over bufio.MaxScanTokenSize doesn't stop the scanner.
 		content := `101 121042882 2313801042308080808A094101Federal Reserve Bank   My Bank Name
 5220ACME Corporation                    121042882 PPDPAYROLL         000000   1121042880000001
 622121042882123456789        0100000000ABC##jvkdjfuiwnWade Arnold             1121042880000001
 ` + strings.Repeat("9", bufio.MaxScanTokenSize+1) + "\n"
 
 		iter := NewIterator(strings.NewReader(content))
+		entries := collectEntries(t, iter)
+		require.Len(t, entries, 1)
+		require.Equal(t, "121042880000001", entries[0].TraceNumber)
+	})
 
-		var err error
-		for {
-			bh, ed, e := iter.NextEntry()
-			if e != nil {
-				err = e
-				break
-			}
-			if bh == nil && ed == nil {
-				break
-			}
+	t.Run("read error", func(t *testing.T) {
+		// A read error must be returned instead of a clean end of file.
+		content := `101 121042882 2313801042308080808A094101Federal Reserve Bank   My Bank Name
+5220ACME Corporation                    121042882 PPDPAYROLL         000000   1121042880000001
+`
+		readErr := errors.New("read failed")
+		iter := NewIterator(io.MultiReader(strings.NewReader(content), iotest.ErrReader(readErr)))
+
+		_, _, err := iter.NextEntry()
+		require.ErrorIs(t, err, readErr)
+	})
+
+	t.Run("fixed-width file", func(t *testing.T) {
+		where := filepath.Join("test", "testdata", "ppd-debit-fixedLength.ach")
+
+		file := openFile(t, where, nil)
+		iter := iteratorFromFile(t, where, nil)
+
+		ensureFileEqualsIterator(t, file, iter)
+	})
+
+	t.Run("fixed-width file larger than the scanner buffer", func(t *testing.T) {
+		batch := NewBatchPPD(mockBatchPPDHeader())
+		for n := 1; n <= 1000; n++ {
+			entry := mockPPDEntryDetail()
+			entry.SetTraceNumber(batch.GetHeader().ODFIIdentification, n)
+			batch.AddEntry(entry)
 		}
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "token too long")
+		require.NoError(t, batch.Create())
+
+		f := NewFile()
+		f.SetHeader(mockFileHeader())
+		f.AddBatch(batch)
+		require.NoError(t, f.Create())
+
+		var buf bytes.Buffer
+		require.NoError(t, NewWriter(&buf).Write(f))
+		content := strings.ReplaceAll(buf.String(), "\n", "")
+		require.Greater(t, len(content), bufio.MaxScanTokenSize)
+
+		file, err := NewReader(strings.NewReader(content)).Read()
+		require.NoError(t, err)
+		require.Len(t, file.Batches[0].GetEntries(), 1000)
+
+		ensureFileEqualsIterator(t, &file, NewIterator(strings.NewReader(content)))
 	})
 
 	t.Run("fixed-width file with multibyte characters", func(t *testing.T) {
