@@ -17,7 +17,15 @@
 
 package main
 
-import "testing"
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
 
 func TestFileRead(t *testing.T) {
 	testFileRead(t)
@@ -34,4 +42,31 @@ func BenchmarkTestFileRead(b *testing.B) {
 // FileCreate creates an ACH File
 func testFileRead(t testing.TB) {
 	main()
+}
+
+func TestFileRead_DebitCreditTotals(t *testing.T) {
+	// main() writes to os.Stdout and reads *fPath. Restore both after this
+	// test. Do not run in parallel with other tests in this package.
+	oldPath, oldStdout := *fPath, os.Stdout
+	t.Cleanup(func() {
+		*fPath = oldPath
+		os.Stdout = oldStdout
+	})
+	*fPath = filepath.Join("..", "..", "test", "testdata", "ppd-debit.ach")
+
+	r, w, err := os.Pipe()
+	require.NoError(t, err)
+	os.Stdout = w
+	main()
+	require.NoError(t, w.Close())
+
+	out, err := io.ReadAll(r)
+	require.NoError(t, err)
+
+	got := string(out)
+	for _, want := range []string{"total amount debit: 100000000 \n", "total amount credit: 0 \n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output %q does not contain %q", got, want)
+		}
+	}
 }

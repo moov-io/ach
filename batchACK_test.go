@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/moov-io/base"
+	"github.com/stretchr/testify/require"
 )
 
 // mockBatchACKHeader creates a ACK batch header
@@ -320,5 +321,32 @@ func TestBatchACKValidTranCodeForServiceClassCode(t *testing.T) {
 	err := mockBatch.Create()
 	if !base.Match(err, NewErrBatchServiceClassTranCode(DebitsOnly, 24)) {
 		t.Errorf("%T: %s", err, err)
+	}
+}
+
+func TestBatchACK__SavingsRemittanceCode(t *testing.T) {
+	cases := []struct {
+		code  int
+		valid bool
+	}{
+		{CheckingZeroDollarRemittanceCredit, true},
+		{SavingsZeroDollarRemittanceCredit, true},
+		{CheckingCredit, false},
+		{SavingsCredit, false},
+	}
+	for _, tc := range cases {
+		b := NewBatchACK(mockBatchACKHeader())
+		entry := mockACKEntryDetail()
+		entry.TransactionCode = tc.code
+		b.AddEntry(entry)
+
+		err := b.Create()
+		if tc.valid {
+			require.NoError(t, err, "code %d", tc.code)
+			require.Empty(t, b.InvalidEntries(), "code %d", tc.code)
+		} else {
+			require.True(t, base.Match(err, ErrBatchTransactionCode), "code %d: got %v", tc.code, err)
+			require.NotEmpty(t, b.InvalidEntries(), "code %d", tc.code)
+		}
 	}
 }

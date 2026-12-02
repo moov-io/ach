@@ -18,6 +18,7 @@
 package ach
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -350,5 +351,35 @@ func TestBatchPPDAddenda02(t *testing.T) {
 	err := mockBatch.Create()
 	if !base.Match(err, ErrBatchAddendaCategory) {
 		t.Errorf("%T: %s", err, err)
+	}
+}
+
+func TestBatchPPD__AtMostOneAddenda05(t *testing.T) {
+	cases := []struct {
+		addenda int
+		invalid bool
+	}{
+		{addenda: 0, invalid: false},
+		{addenda: 1, invalid: false},
+		{addenda: 2, invalid: true},
+		{addenda: 3, invalid: true},
+	}
+	for _, tc := range cases {
+		entry := mockPPDEntryDetail()
+		for i := 0; i < tc.addenda; i++ {
+			entry.AddAddenda05(mockAddenda05())
+			entry.AddendaRecordIndicator = 1
+		}
+		batch := NewBatchPPD(mockBatchPPDHeader())
+		batch.AddEntry(entry)
+
+		found := false
+		for _, inv := range batch.InvalidEntries() {
+			var countErr ErrBatchAddendaCount
+			if errors.As(inv.Error, &countErr) && countErr.FoundCount == tc.addenda {
+				found = true
+			}
+		}
+		require.Equal(t, tc.invalid, found, "PPD entry with %d Addenda05", tc.addenda)
 	}
 }

@@ -22,6 +22,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/moov-io/ach"
+	"github.com/stretchr/testify/require"
 )
 
 func TestFileWrite(t *testing.T) {
@@ -36,5 +39,22 @@ func TestFileWrite(t *testing.T) {
 	}
 	if s.Size() <= 0 {
 		t.Fatal("expected non-empty file")
+	}
+}
+
+func TestFileWrite_EntryAddendaCount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "writeACH.ach")
+	write(path)
+
+	fd, err := os.Open(path)
+	require.NoError(t, err)
+	t.Cleanup(func() { fd.Close() })
+
+	file, err := ach.NewReader(fd).Read()
+	require.NoError(t, err)
+	require.Len(t, file.Batches, 4)
+	for i, batch := range file.Batches {
+		require.Len(t, batch.GetEntries(), 1250, "batch %d", i)
+		require.Equal(t, 2500, batch.GetControl().EntryAddendaCount, "batch %d", i)
 	}
 }
