@@ -1436,7 +1436,10 @@ func (f *File) createFileADV() error {
 		fc.BlockCount = totalRecordsInFile / 10
 	}
 	fc.EntryAddendaCount = fileEntryAddendaCount
-	fc.EntryHash = fileEntryHashSum
+
+	// If greater than 10 digits, truncate
+	fc.EntryHash = fc.converters.leastSignificantDigits(fileEntryHashSum, 10)
+
 	fc.TotalDebitEntryDollarAmountInFile = totalDebitAmount
 	fc.TotalCreditEntryDollarAmountInFile = totalCreditAmount
 	f.ADVControl = fc

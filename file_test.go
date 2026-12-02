@@ -271,6 +271,27 @@ func TestFileEntryHashOverflow(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+
+	t.Run("Create should force a 10 digit entry hash on ADV files", func(t *testing.T) {
+		// Each batch hash fits in 10 digits, but their sum does not:
+		// 2 batches * 250 entries * 23138010 = 11569005000
+		file := NewFile().SetHeader(mockFileHeader())
+		for i := 0; i < 2; i++ {
+			batch := NewBatchADV(mockBatchADVHeader())
+			for j := 0; j < 250; j++ {
+				batch.AddADVEntry(mockADVEntryDetail())
+			}
+			require.NoError(t, batch.Create())
+			require.Equal(t, 5784502500, batch.GetADVControl().EntryHash)
+			file.AddBatch(batch)
+		}
+		require.NoError(t, file.Create())
+		require.Equal(t, 1569005000, file.ADVControl.EntryHash)
+		require.NoError(t, file.Validate())
+
+		var buf bytes.Buffer
+		require.NoError(t, NewWriter(&buf).Write(file))
+	})
 }
 
 // testFileBlockCount10 validates file block count
