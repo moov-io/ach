@@ -1508,9 +1508,12 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 		case ADV:
 			switch bh.ServiceClassCode {
 			case AutomatedAccountingAdvices:
-				bh := createSegmentFileBatchHeader(AutomatedAccountingAdvices, bh)
-				creditBatch, _ = NewBatch(bh)
-				debitBatch, _ = NewBatch(bh)
+				// Each side needs its own header, since each file numbers its batches
+				cbh := createSegmentFileBatchHeader(AutomatedAccountingAdvices, bh)
+				creditBatch, _ = NewBatch(cbh)
+
+				dbh := createSegmentFileBatchHeader(AutomatedAccountingAdvices, bh)
+				debitBatch, _ = NewBatch(dbh)
 
 				entries := batch.GetADVEntries()
 				for _, entry := range entries {

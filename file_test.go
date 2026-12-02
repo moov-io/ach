@@ -1608,6 +1608,51 @@ func TestFile__SegmentADVFileDebit(t *testing.T) {
 	}
 }
 
+func TestFile__SegmentADVFileBatchNumbers(t *testing.T) {
+	advBatch := func(t *testing.T, transactionCodes ...int) *BatchADV {
+		t.Helper()
+		batch := NewBatchADV(mockBatchADVHeader())
+		for _, code := range transactionCodes {
+			entry := mockADVEntryDetail()
+			entry.TransactionCode = code
+			batch.AddADVEntry(entry)
+		}
+		require.NoError(t, batch.Create())
+		return batch
+	}
+
+	cases := []struct {
+		name           string
+		firstBatchCode int
+		creditBatches  int
+		debitBatches   int
+	}{
+		{"credit batch then mixed batch", CreditForDebitsOriginated, 2, 1},
+		{"debit batch then mixed batch", DebitForCreditsOriginated, 1, 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			file := NewFile().SetHeader(mockFileHeader())
+			file.AddBatch(advBatch(t, tc.firstBatchCode))
+			file.AddBatch(advBatch(t, CreditForDebitsOriginated, DebitForCreditsOriginated))
+			require.NoError(t, file.Create())
+
+			creditFile, debitFile, err := file.SegmentFile(NewSegmentFileConfiguration())
+			require.NoError(t, err)
+			require.Len(t, creditFile.Batches, tc.creditBatches)
+			require.Len(t, debitFile.Batches, tc.debitBatches)
+
+			for _, f := range []*File{creditFile, debitFile} {
+				for i, batch := range f.Batches {
+					require.Equal(t, i+1, batch.GetHeader().BatchNumber)
+					require.Equal(t, i+1, batch.GetADVControl().BatchNumber)
+				}
+				require.NoError(t, f.Validate())
+			}
+		})
+	}
+}
+
 func TestSegmentFile_FileHeaderError(t *testing.T) {
 	achFile := NewFile()
 
