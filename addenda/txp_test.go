@@ -18,6 +18,7 @@
 package addenda
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -558,5 +559,30 @@ func TestTXPToStringRoundTrip(t *testing.T) {
 			}
 			require.Equal(t, txp.TaxpayerVerification, reparsed.TaxpayerVerification)
 		})
+	}
+}
+
+func TestParseTXP_LengthLimit(t *testing.T) {
+	prefix := "TXP*123456789*606*960331*T*100000*P*12000*I*4567*"
+	for _, tc := range []struct {
+		length int
+		valid  bool
+	}{
+		{79, true},
+		{80, true},
+		{81, false},
+	} {
+		verification := strings.Repeat("A", tc.length-len(prefix)-1)
+		input := prefix + verification + "\\"
+		require.Len(t, input, tc.length)
+
+		txp, err := ParseTXP(input)
+		if tc.valid {
+			require.NoError(t, err, "length %d", tc.length)
+			require.Equal(t, verification, txp.TaxpayerVerification)
+			require.Len(t, txp.TaxAmounts, 3)
+		} else {
+			require.ErrorIs(t, err, ErrInvalidTXPFormat, "length %d", tc.length)
+		}
 	}
 }

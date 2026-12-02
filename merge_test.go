@@ -810,6 +810,28 @@ func TestWouldExceedDollarAmount_Edges(t *testing.T) {
 	require.False(t, wouldExceedDollarAmount(-1, 0, 0, 999, "D"))
 }
 
+func TestWouldExceedDollarAmount_ExactLimit(t *testing.T) {
+	cases := []struct {
+		side          string
+		debit, credit int64
+		amount        int
+		want          bool
+	}{
+		{"C", 0, 60, 39, false},
+		{"C", 0, 60, 40, false},
+		{"C", 0, 60, 41, true},
+		{"D", 60, 0, 39, false},
+		{"D", 60, 0, 40, false},
+		{"D", 60, 0, 41, true},
+		{"", 60, 60, 40, false},
+		{"", 60, 60, 41, true},
+	}
+	for _, tc := range cases {
+		got := wouldExceedDollarAmount(100, tc.debit, tc.credit, tc.amount, tc.side)
+		require.Equal(t, tc.want, got, "side=%q debit=%d credit=%d amount=%d", tc.side, tc.debit, tc.credit, tc.amount)
+	}
+}
+
 func TestMergeFilesWith_AddError(t *testing.T) {
 	// MergeFilesWith must surface errors from outFile.add (e.g. ADV)
 	ppd, err := readACHFilepath(filepath.Join("test", "testdata", "ppd-debit.ach"))

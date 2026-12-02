@@ -43,3 +43,25 @@ func TestUSAbbrevCaseInsensitive(t *testing.T) {
 		t.Error("expected ZZ to be invalid")
 	}
 }
+
+func TestUSAbbrev_AllStatesAndTerritories(t *testing.T) {
+	codes := []string{
+		"AK", "AL", "AR", "AS", "AZ", "CA", "CO", "CT", "DC", "DE",
+		"FL", "GA", "GU", "HI", "IA", "ID", "IL", "IN", "KS", "KY",
+		"LA", "MA", "MD", "ME", "MI", "MN", "MO", "MP", "MS", "MT",
+		"NC", "ND", "NE", "NH", "NJ", "NM", "NV", "NY", "OH", "OK",
+		"OR", "PA", "PR", "RI", "SC", "SD", "TN", "TX", "UT", "VA",
+		"VI", "VT", "WA", "WI", "WV", "WY",
+	}
+	for _, code := range codes {
+		if !Valid(code) {
+			t.Errorf("expected %q to be a valid US state or territory", code)
+		}
+	}
+	if !Valid("dc") {
+		t.Error("expected dc (District of Columbia) to be valid")
+	}
+	if len(usStateAndTerritoryAbbreviations) != len(codes) {
+		t.Errorf("got %d abbreviations, want %d", len(usStateAndTerritoryAbbreviations), len(codes))
+	}
+}

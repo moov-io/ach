@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/moov-io/base"
 	"github.com/stretchr/testify/require"
 )
 
@@ -97,4 +98,28 @@ func TestAddenda98Refused_File(t *testing.T) {
 	require.NotNil(t, ed.Addenda98Refused)
 	require.Equal(t, "C62", ed.Addenda98Refused.RefusedChangeCode)
 	require.Equal(t, "C01", ed.Addenda98Refused.ChangeCode)
+}
+
+func TestAddenda98Refused__OriginalChangeCode(t *testing.T) {
+	cases := []struct {
+		changeCode string
+		valid      bool
+	}{
+		{"C01", true},
+		{"C05", true},
+		{"C13", true},
+		{"C99", false},
+		{"C00", false},
+		{"XYZ", false},
+	}
+	for _, tc := range cases {
+		add := mockAddenda98Refused()
+		add.ChangeCode = tc.changeCode
+		err := add.Validate()
+		if tc.valid {
+			require.NoError(t, err, "change code %s", tc.changeCode)
+		} else {
+			require.True(t, base.Match(err, ErrAddenda98ChangeCode), "change code %s: got %v", tc.changeCode, err)
+		}
+	}
 }

@@ -3295,6 +3295,65 @@ func TestFileFromJSON_ForwardWithoutCategory(t *testing.T) {
 	require.NoError(t, file.Validate())
 }
 
+func TestDefaultEntryCategory(t *testing.T) {
+	cases := []struct {
+		name  string
+		entry *EntryDetail
+		want  string
+	}{
+		{"forward", &EntryDetail{}, CategoryForward},
+		{"noc", &EntryDetail{Addenda98: mockAddenda98()}, CategoryNOC},
+		{"refused noc", &EntryDetail{Addenda98Refused: mockAddenda98Refused()}, CategoryNOC},
+		{"return", &EntryDetail{Addenda99: mockAddenda99()}, CategoryReturn},
+		{"dishonored", &EntryDetail{Addenda99Dishonored: mockAddenda99Dishonored()}, CategoryDishonoredReturn},
+		{"contested", &EntryDetail{Addenda99Contested: mockAddenda99Contested()}, CategoryDishonoredReturnContested},
+		{"dishonored over return", &EntryDetail{Addenda99: mockAddenda99(), Addenda99Dishonored: mockAddenda99Dishonored()}, CategoryDishonoredReturn},
+		{"dishonored over contested", &EntryDetail{Addenda99Dishonored: mockAddenda99Dishonored(), Addenda99Contested: mockAddenda99Contested()}, CategoryDishonoredReturn},
+		{"contested over return", &EntryDetail{Addenda99: mockAddenda99(), Addenda99Contested: mockAddenda99Contested()}, CategoryDishonoredReturnContested},
+	}
+	for _, tc := range cases {
+		require.Equal(t, tc.want, defaultEntryCategory(tc.entry), tc.name)
+	}
+}
+
+func TestFileFromJSON_DishonoredWithoutCategory(t *testing.T) {
+	src := mockFilePPD(t)
+	entry := src.Batches[0].GetEntries()[0]
+	entry.Addenda99Dishonored = mockAddenda99Dishonored()
+	entry.AddendaRecordIndicator = 1
+	entry.Category = CategoryDishonoredReturn
+	src.SetValidation(&ValidateOpts{SkipAll: true})
+
+	bs, err := json.Marshal(src)
+	require.NoError(t, err)
+	bs = removeJSONCategory(t, bs)
+
+	file, err := FileFromJSON(bs)
+	require.NoError(t, err)
+	got := file.Batches[0].GetEntries()[0]
+	require.Equal(t, CategoryDishonoredReturn, got.Category)
+	require.NotNil(t, got.Addenda99Dishonored)
+}
+
+func TestFileFromJSON_ContestedWithoutCategory(t *testing.T) {
+	src := mockFilePPD(t)
+	entry := src.Batches[0].GetEntries()[0]
+	entry.Addenda99Contested = mockAddenda99Contested()
+	entry.AddendaRecordIndicator = 1
+	entry.Category = CategoryDishonoredReturnContested
+	src.SetValidation(&ValidateOpts{SkipAll: true})
+
+	bs, err := json.Marshal(src)
+	require.NoError(t, err)
+	bs = removeJSONCategory(t, bs)
+
+	file, err := FileFromJSON(bs)
+	require.NoError(t, err)
+	got := file.Batches[0].GetEntries()[0]
+	require.Equal(t, CategoryDishonoredReturnContested, got.Category)
+	require.NotNil(t, got.Addenda99Contested)
+}
+
 func removeJSONCategory(t *testing.T, bs []byte) []byte {
 	t.Helper()
 	var raw any

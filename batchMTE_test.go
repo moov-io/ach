@@ -18,10 +18,12 @@
 package ach
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/moov-io/base"
+	"github.com/stretchr/testify/require"
 )
 
 // mockBatchMTEHeader creates a MTE batch header
@@ -268,5 +270,29 @@ func TestBatchMTEAddenda05(t *testing.T) {
 	err := mockBatch.Create()
 	if !base.Match(err, ErrBatchAddendaCategory) {
 		t.Errorf("%T: %s", err, err)
+	}
+}
+
+func TestBatchMTE__ZeroAmount(t *testing.T) {
+	cases := []struct {
+		amount  int
+		invalid bool
+	}{
+		{amount: 0, invalid: true},
+		{amount: 1, invalid: false},
+	}
+	for _, tc := range cases {
+		batch := mockBatchMTE(t)
+		batch.SetValidation(&ValidateOpts{AllowZeroEntryAmount: true})
+		batch.GetEntries()[0].Amount = tc.amount
+
+		found := false
+		for _, inv := range batch.InvalidEntries() {
+			var batchErr *BatchError
+			if errors.As(inv.Error, &batchErr) && batchErr.BatchType == MTE && errors.Is(inv.Error, ErrBatchAmountZero) {
+				found = true
+			}
+		}
+		require.Equal(t, tc.invalid, found, "MTE entry with amount %d", tc.amount)
 	}
 }

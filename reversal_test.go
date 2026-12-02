@@ -260,3 +260,36 @@ func TestBatch_IsReversal(t *testing.T) {
 	batch.GetHeader().CompanyEntryDescription = "REVERSALS"
 	require.False(t, batch.IsReversal())
 }
+
+func TestReversal_AllCreditCodes(t *testing.T) {
+	cases := []struct {
+		credit int
+		debit  int
+	}{
+		{CheckingReturnNOCCredit, CheckingReturnNOCDebit},
+		{CheckingCredit, CheckingDebit},
+		{CheckingPrenoteCredit, CheckingPrenoteDebit},
+		{CheckingZeroDollarRemittanceCredit, CheckingZeroDollarRemittanceDebit},
+		{SavingsReturnNOCCredit, SavingsReturnNOCDebit},
+		{SavingsCredit, SavingsDebit},
+		{SavingsPrenoteCredit, SavingsPrenoteDebit},
+		{SavingsZeroDollarRemittanceCredit, SavingsZeroDollarRemittanceDebit},
+		{GLReturnNOCCredit, GLReturnNOCDebit},
+		{GLCredit, GLDebit},
+		{GLPrenoteCredit, GLPrenoteDebit},
+		{GLZeroDollarRemittanceCredit, GLZeroDollarRemittanceDebit},
+		{LoanReturnNOCCredit, LoanReturnNOCDebit},
+		{LoanCredit, LoanDebit},
+	}
+	for _, tc := range cases {
+		file, err := ReadJSONFile(filepath.Join("test", "testdata", "ppd-valid.json"))
+		require.NoError(t, err)
+		file.Batches[0].GetEntries()[0].TransactionCode = tc.credit
+
+		require.NoError(t, file.Reversal(time.Now().In(time.UTC)))
+
+		b1 := file.Batches[0]
+		require.Equal(t, tc.debit, b1.GetEntries()[0].TransactionCode, "credit code %d", tc.credit)
+		require.Equal(t, DebitsOnly, b1.GetHeader().ServiceClassCode, "credit code %d", tc.credit)
+	}
+}

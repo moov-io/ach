@@ -2118,3 +2118,61 @@ func TestBatch__CreateKeepsMessageAuthenticationCode(t *testing.T) {
 		require.Equal(t, "3FE106CF           ", b.GetControl().String()[54:73])
 	}
 }
+
+func TestBatch__DuplicateTraceNumber(t *testing.T) {
+	cases := []struct {
+		name    string
+		seq     int
+		wantErr bool
+	}{
+		{"duplicate", 1, true},
+		{"ascending", 2, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := mockBatch(t)
+			first := b.GetEntries()[0].TraceNumber
+
+			e2 := mockEntryDetail()
+			e2.SetTraceNumber(mockBatchHeader().ODFIIdentification, tc.seq)
+			b.AddEntry(e2)
+			b.GetControl().EntryAddendaCount = 2
+			b.GetControl().TotalCreditEntryDollarAmount, b.GetControl().TotalDebitEntryDollarAmount = b.calculateBatchAmounts()
+			b.GetControl().EntryHash = b.calculateEntryHash()
+
+			err := b.verify()
+			if tc.wantErr {
+				require.True(t, base.Match(err, NewErrBatchAscending(first, e2.TraceNumber)), "got %v", err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestBatch__ADVBatchAmounts(t *testing.T) {
+	cases := []struct {
+		code       int
+		wantCredit int
+		wantDebit  int
+	}{
+		{CreditForDebitsOriginated, 100, 0},
+		{CreditForCreditsReceived, 100, 0},
+		{CreditForCreditsRejected, 100, 0},
+		{CreditSummary, 100, 0},
+		{DebitForCreditsOriginated, 0, 100},
+		{DebitForDebitsReceived, 0, 100},
+		{DebitForDebitsRejectedBatches, 0, 100},
+		{DebitSummary, 0, 100},
+	}
+	for _, tc := range cases {
+		entry := mockADVEntryDetail()
+		entry.TransactionCode = tc.code
+		entry.Amount = 100
+		b := &Batch{ADVEntries: []*ADVEntryDetail{entry}}
+
+		credit, debit := b.calculateADVBatchAmounts()
+		require.Equal(t, tc.wantCredit, credit, "credit for code %d", tc.code)
+		require.Equal(t, tc.wantDebit, debit, "debit for code %d", tc.code)
+	}
+}

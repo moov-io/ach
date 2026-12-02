@@ -2294,3 +2294,34 @@ func TestIATBatch__CreateKeepsMessageAuthenticationCode(t *testing.T) {
 	require.Equal(t, "3FE106CF", iatBatch.GetControl().MessageAuthenticationCode)
 	require.Equal(t, "3FE106CF           ", iatBatch.GetControl().String()[54:73])
 }
+
+func TestIATBatch__CalculateBatchAmounts(t *testing.T) {
+	credits := []int{
+		CheckingCredit, CheckingReturnNOCCredit, CheckingPrenoteCredit, CheckingZeroDollarRemittanceCredit,
+		SavingsCredit, SavingsReturnNOCCredit, SavingsPrenoteCredit, SavingsZeroDollarRemittanceCredit,
+		GLCredit, GLReturnNOCCredit, GLPrenoteCredit, GLZeroDollarRemittanceCredit,
+		LoanCredit, LoanReturnNOCCredit, LoanPrenoteCredit, LoanZeroDollarRemittanceCredit,
+	}
+	debits := []int{
+		CheckingDebit, CheckingReturnNOCDebit, CheckingPrenoteDebit, CheckingZeroDollarRemittanceDebit,
+		SavingsDebit, SavingsReturnNOCDebit, SavingsPrenoteDebit, SavingsZeroDollarRemittanceDebit,
+		GLDebit, GLReturnNOCDebit, GLPrenoteDebit, GLZeroDollarRemittanceDebit,
+		LoanDebit, LoanReturnNOCDebit,
+	}
+	check := func(t *testing.T, code, wantCredit, wantDebit int) {
+		t.Helper()
+		entry := mockIATEntryDetail()
+		entry.TransactionCode = code
+		entry.Amount = 100
+		b := &IATBatch{Entries: []*IATEntryDetail{entry}}
+		credit, debit := b.calculateBatchAmounts()
+		require.Equal(t, wantCredit, credit, "credit for code %d", code)
+		require.Equal(t, wantDebit, debit, "debit for code %d", code)
+	}
+	for _, code := range credits {
+		check(t, code, 100, 0)
+	}
+	for _, code := range debits {
+		check(t, code, 0, 100)
+	}
+}

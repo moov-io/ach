@@ -18,6 +18,7 @@
 package ach
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -300,4 +301,35 @@ func TestDNRPaymentInformation(t *testing.T) {
 	}
 	expected := `DATE OF DEATH*082824*CUSTOMER SSN*333224444*AMOUNT*123.45\`
 	require.Equal(t, expected, info.String())
+}
+
+func TestBatchDNE__ExactlyOneAddenda05(t *testing.T) {
+	cases := []struct {
+		addenda int
+		invalid bool
+	}{
+		{addenda: 0, invalid: true},
+		{addenda: 1, invalid: false},
+		{addenda: 2, invalid: true},
+	}
+	for _, tc := range cases {
+		entry := mockDNEEntryDetail()
+		entry.Addenda05 = nil
+		entry.AddendaRecordIndicator = 0
+		for i := 0; i < tc.addenda; i++ {
+			entry.AddAddenda05(mockAddenda05())
+			entry.AddendaRecordIndicator = 1
+		}
+		batch := NewBatchDNE(mockBatchDNEHeader())
+		batch.AddEntry(entry)
+
+		found := false
+		for _, inv := range batch.InvalidEntries() {
+			var countErr ErrBatchAddendaCount
+			if errors.As(inv.Error, &countErr) && countErr.FoundCount == tc.addenda {
+				found = true
+			}
+		}
+		require.Equal(t, tc.invalid, found, "DNE entry with %d Addenda05", tc.addenda)
+	}
 }

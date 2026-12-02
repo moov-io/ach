@@ -441,3 +441,21 @@ func TestAddenda99__CustomReturnCode(t *testing.T) {
 		t.Errorf("%T: %s", err, err)
 	}
 }
+
+func TestAddenda99__IATPaymentAmountField(t *testing.T) {
+	cases := []struct {
+		amount string
+		want   int
+	}{
+		{"0000012345", 12345},
+		{"0000100000", 100000},
+		{"0000000001", 1},
+		{"1234567890", 1234567890},
+	}
+	for _, tc := range cases {
+		addenda99 := mockAddenda99()
+		addenda99.IATPaymentAmount(tc.amount)
+		addenda99.IATAddendaInformation("Authorization Revoked")
+		require.Equal(t, tc.want, addenda99.IATPaymentAmountField(), "amount %s", tc.amount)
+	}
+}
