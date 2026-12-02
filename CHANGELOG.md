@@ -2,9 +2,15 @@
 
 Please refer to the [Github Releases](https://github.com/moov-io/ach/releases) page for future updates.
 
+## v1.70.0 (Released 2026-12-02)
+
 IMPROVEMENTS
 
 - file: During JSON decode, set an empty entry Category to Forward. If the entry has Addenda98 or Addenda98Refused, set Category to NOC. If the entry has Addenda99, set Category to Return. This change tightens validation. A file that passed /validate before can fail now.
+
+BUILD
+
+- Update the Go dependencies to their latest versions, including moov-io/base v0.68.4 and moov-io/iso3166 v0.6.0
 
 ## v1.50.0 (Released 2025-06-09)
 
