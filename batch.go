@@ -372,7 +372,7 @@ func (batch *Batch) SetValidation(opts *ValidateOpts) {
 // verify checks basic valid NACHA batch rules. Assumes properly parsed records. This does not mean it is a valid batch as validity is tied to each batch type
 func (batch *Batch) verify() error {
 	// No entries in batch
-	if len(batch.Entries) <= 0 && len(batch.ADVEntries) <= 0 {
+	if !batch.hasEntries() {
 		return batch.Error("entries", ErrBatchNoEntries)
 	}
 	// verify field inclusion in all the records of the batch.
@@ -454,7 +454,7 @@ func (batch *Batch) build() error {
 	if err := batch.Header.Validate(); err != nil {
 		return err
 	}
-	if len(batch.Entries) <= 0 && len(batch.ADVEntries) <= 0 {
+	if !batch.hasEntries() {
 		return batch.Error("entries", ErrBatchNoEntries)
 	}
 	// Create record sequence numbers
@@ -983,6 +983,15 @@ func (batch *Batch) isAddendaSequence() error {
 		}
 	}
 	return nil
+}
+
+// hasEntries reports whether the batch holds entries of the kind its SEC code uses: ADVEntries for
+// ADV batches and Entries for every other batch. Entries of the other kind are not processed.
+func (batch *Batch) hasEntries() bool {
+	if batch.IsADV() {
+		return len(batch.ADVEntries) > 0
+	}
+	return len(batch.Entries) > 0
 }
 
 // isCategory verifies that a Forward and Return Category are not in the same batch
