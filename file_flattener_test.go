@@ -384,3 +384,51 @@ func TestFlatten_DifferentEffectiveDatesStaySeparate(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, flat.Batches, 2)
 }
+
+func TestFlattenFile_PreserveBatchNumbers(t *testing.T) {
+	cases := []struct {
+		fixture   string
+		unordered bool
+		want      []int
+	}{
+		{"ppd-debit.ach", false, []int{1}},
+		{"flattenBatchesMultipleBatchHeaders.ach", false, []int{1, 3, 4}},
+		{"flattenIATBatchesMultipleBatchHeaders.ach", false, []int{1, 3}},
+		{"flattenIATBatchesMultipleBatchHeaders.ach", true, []int{1, 3}},
+		{"flattenADVBatchesMultipleBatchHeaders.ach", false, []int{1, 3}},
+		{"flattenADVBatchesMultipleBatchHeaders.ach", true, []int{1, 3}},
+	}
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("%s/unordered=%v", tc.fixture, tc.unordered), func(t *testing.T) {
+			fd, err := os.Open(filepath.Join("test", "testdata", tc.fixture))
+			require.NoError(t, err)
+			defer fd.Close()
+
+			r := NewReader(fd)
+			r.SetValidation(&ValidateOpts{PreserveBatchNumbers: true, AllowUnorderedBatchNumbers: tc.unordered})
+			file, err := r.Read()
+			require.NoError(t, err)
+
+			flat, err := Flatten(&file)
+			require.NoError(t, err)
+			require.NoError(t, flat.Validate())
+
+			// Each flattened batch keeps the lowest batch number of the batches it consumed
+			var headers, controls []int
+			for _, b := range flat.Batches {
+				headers = append(headers, b.GetHeader().BatchNumber)
+				if b.GetHeader().StandardEntryClassCode == ADV {
+					controls = append(controls, b.GetADVControl().BatchNumber)
+				} else {
+					controls = append(controls, b.GetControl().BatchNumber)
+				}
+			}
+			for _, b := range flat.IATBatches {
+				headers = append(headers, b.GetHeader().BatchNumber)
+				controls = append(controls, b.GetControl().BatchNumber)
+			}
+			require.Equal(t, tc.want, headers)
+			require.Equal(t, tc.want, controls)
+		})
+	}
+}
