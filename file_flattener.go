@@ -229,8 +229,6 @@ func (m mergeableBatcher) AddToFile(file *File) error {
 		return askForBugReports(fmt.Errorf("mergeableBatcher - AddToFile: %v", err))
 	}
 
-	m.batcher.GetHeader().BatchNumber = 0
-
 	file.AddBatch(m.batcher)
 
 	return nil
@@ -307,7 +305,6 @@ func (m mergeableIATBatch) AddToFile(file *File) error {
 	if err != nil {
 		return askForBugReports(fmt.Errorf("mergeableIATBatch - AddToFile: %v", err))
 	}
-	m.iatBatch.Header.BatchNumber = 0
 
 	file.AddIATBatch(*m.iatBatch)
 
