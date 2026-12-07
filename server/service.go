@@ -358,7 +358,9 @@ func (s *service) ReverseFile(fileID string, effectiveEntryDate time.Time) (*ach
 	if err := ach.NewWriter(&buf).Write(f); err != nil {
 		return nil, fmt.Errorf("cloning file for reversal: %w", err)
 	}
-	cloned, err := ach.NewReader(&buf).Read()
+	r := ach.NewReader(&buf)
+	r.SetValidation(f.GetValidation())
+	cloned, err := r.Read()
 	if err != nil {
 		return nil, fmt.Errorf("reading cloned file: %w", err)
 	}
