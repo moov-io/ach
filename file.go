@@ -1534,12 +1534,15 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 			case MixedDebitsAndCredits:
 				cbh := createSegmentFileBatchHeader(CreditsOnly, bh)
 				creditBatch, err = NewBatch(cbh)
+				if err != nil {
+					// The SEC code is not supported. Return the error before the
+					// SetValidation calls, which panic on a nil batch.
+					return err
+				}
 
 				dbh := createSegmentFileBatchHeader(DebitsOnly, bh)
 				debitBatch, err = NewBatch(dbh)
 				if err != nil {
-					// The SEC code is not supported. Return the error before the
-					// SetValidation calls, which panic on a nil batch.
 					return err
 				}
 
