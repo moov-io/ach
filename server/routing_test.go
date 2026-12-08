@@ -70,6 +70,15 @@ func TestRouting_codeFrom(t *testing.T) {
 	if v := codeFrom(fmt.Errorf("reverse: %w", ach.ErrReversingIATBatches)); v != http.StatusBadRequest {
 		t.Errorf("HTTP status: %d", v)
 	}
+	if v := codeFrom(badRequest(errors.New("bad input"))); v != http.StatusBadRequest {
+		t.Errorf("HTTP status: %d", v)
+	}
+	if v := codeFrom(fmt.Errorf("segment: %w", ErrMissingFile)); v != http.StatusBadRequest {
+		t.Errorf("HTTP status: %d", v)
+	}
+	if badRequest(nil) != nil {
+		t.Error("expected nil error")
+	}
 	if v := codeFrom(errors.New("other")); v != http.StatusInternalServerError {
 		t.Errorf("HTTP status: %d", v)
 	}

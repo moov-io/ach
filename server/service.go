@@ -34,7 +34,28 @@ import (
 var (
 	ErrNotFound      = errors.New("not found")
 	ErrAlreadyExists = errors.New("already exists")
+
+	// ErrMissingFile is returned when a request needs an ACH file, but none was given.
+	ErrMissingFile = errors.New("missing file")
 )
+
+// badRequestError marks an error that the client caused with a bad request.
+// The HTTP layer returns status 400 for it.
+type badRequestError struct {
+	err error
+}
+
+func (e badRequestError) Error() string { return e.err.Error() }
+
+func (e badRequestError) Unwrap() error { return e.err }
+
+// badRequest wraps err so that the HTTP layer returns status 400.
+func badRequest(err error) error {
+	if err == nil {
+		return nil
+	}
+	return badRequestError{err: err}
+}
 
 // Service is a REST interface for interacting with ACH file structures
 // TODO: Add ctx to function parameters to pass the client security token
@@ -270,6 +291,10 @@ func (s *service) SegmentFileID(fileID string, opts *ach.SegmentFileConfiguratio
 
 // SegmentFile takes an ACH File and segments the files into a credit ACH File and debit ACH File and adds to in memory storage.
 func (s *service) SegmentFile(file *ach.File, opts *ach.SegmentFileConfiguration) (*ach.File, *ach.File, error) {
+	if file == nil {
+		return nil, nil, ErrMissingFile
+	}
+
 	// Build/tabulate file in the case it is malformed.
 	if err := file.Create(); err != nil {
 		return nil, nil, err
@@ -307,6 +332,11 @@ func (s *service) FlattenBatches(fileID string) (*ach.File, error) {
 }
 
 func (s *service) MergeFiles(fileIDs []string, files []*ach.File, conditions *ach.Conditions) ([]*ach.File, error) {
+	for idx := range files {
+		if files[idx] == nil {
+			return nil, fmt.Errorf("files[%d]: %w", idx, ErrMissingFile)
+		}
+	}
 	for idx := range fileIDs {
 		file, err := s.store.FindFile(fileIDs[idx])
 		if err != nil {
