@@ -3139,6 +3139,8 @@ components:
           $ref: '#/components/schemas/SegmentFileConfiguration'
         validateOpts:
           $ref: '#/components/schemas/ValidateOpts'
+      required:
+        - file
     MergeConditions:
       properties:
         maxLines:
