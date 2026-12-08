@@ -77,16 +77,16 @@ Provide a JSON file with [validation options](https://moov-io.github.io/ach/crea
 
 ```json
 {
-  "RequireABAOrigin": true,
-  "BypassOriginValidation": false,
-  "BypassDestinationValidation": false,
-  "CustomTraceNumbers": true,
-  "CustomReturnCodes": true,
-  "AllowZeroBatches": true,
-  "AllowZeroEntries": true,
-  "AllowMissingFileHeader": true,
-  "AllowMissingFileControl": true,
-  "SkipAll": false
+  "requireABAOrigin": true,
+  "bypassOriginValidation": false,
+  "bypassDestinationValidation": false,
+  "customTraceNumbers": true,
+  "customReturnCodes": true,
+  "allowZeroBatches": true,
+  "allowZeroEntryAmount": true,
+  "allowMissingFileHeader": true,
+  "allowMissingFileControl": true,
+  "skipAll": false
 }
 ```
 
@@ -123,10 +123,10 @@ This works like `-validate-totals`, with the same inputs, options, exit codes an
 Use `-fix` to modify ACH files. Currently supports updating the Effective Entry Date:
 
 ```bash
-achcli -fix -update-eed=20260102 input.ach
+achcli -fix -update-eed=260102 input.ach
 ```
 
-This will create a fixed file and output its path.
+It does not change the header of an IAT batch. The value uses the Nacha date format `YYMMDD`. The command does not check the value. A Nacha file has 6 characters for the date, so the command cuts a longer value to 6 characters. It creates a fixed file and outputs its path.
 
 ## Examples
 

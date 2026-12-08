@@ -41,7 +41,7 @@ var (
 	httpAddr  = flag.String("http.addr", bind.HTTP("ach"), "HTTP listen address")
 	adminAddr = flag.String("admin.addr", bind.Admin("ach"), "Admin HTTP listen address")
 
-	flagLogFormat = flag.String("log.format", "", "Format for log lines (Options: json, plain")
+	flagLogFormat = flag.String("log.format", "", "Format for log lines (Options: json, plain)")
 
 	svc     server.Service
 	handler http.Handler
