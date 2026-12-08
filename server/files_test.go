@@ -1509,6 +1509,7 @@ func TestFiles_MergeFiles(t *testing.T) {
 		FileIDs: []string{file.ID},
 		Files:   []*ach.File{file2},
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest("POST", "/merge", &body)
 
 	w := httptest.NewRecorder()
