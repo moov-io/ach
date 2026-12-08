@@ -21,16 +21,18 @@ menubar: docs-menu
 
 ## Command-line flags
 
-The server has the flags `-http.addr`, `-admin.addr` and `-log.format`. They match `HTTP_BIND_ADDRESS`, `HTTP_ADMIN_BIND_ADDRESS` and `LOG_FORMAT`. If both are set, the environmental variable wins. See [Release binary](/usage-binary/).
+The server has the flags `-http.addr`, `-admin.addr` and `-log.format`. They match `HTTP_BIND_ADDRESS`, `HTTP_ADMIN_BIND_ADDRESS` and `LOG_FORMAT`. If both are set, the environmental variable wins. See [Release binary]({{ '/usage-binary/' | relative_url }}).
 
 ## File TTL
 
-When `ACH_FILE_TTL` is set, the server checks the stored files every minute. It removes a file when the `FileCreationDate` (`YYMMDD`) in the file header is earlier than the date of the current time minus the TTL.
+When `ACH_FILE_TTL` is set, the server checks the stored files every minute. It removes a file when the `FileCreationDate` (`YYMMDD`) in the file header is earlier than the date of the current time minus the TTL. The server compares the dates as text, so a file with a date from 1960 to 1999 is not removed while the cutoff is in the 2000s.
+
+The TTL must be a positive Go duration, such as `240m` or `24h`. Go does not accept `1d`. The server ignores a value that is not valid, without a log message. A value that is invalid, zero or negative turns the cleanup off.
 
 - The server uses the date in the file header. It does not use the time that the file was stored.
 - The check compares dates only, in the local time zone of the server. A file with a `FileCreationDate` of today stays, even when the TTL is a few seconds.
 - A file with an empty `FileCreationDate` is removed at the next check.
-- A TTL of `24h` removes files that have a `FileCreationDate` earlier than yesterday.
+- The cutoff is the local date after the server subtracts the TTL from the current time. For example, with a TTL of `24h` the server removes files that have a `FileCreationDate` before the local date of 24 hours ago. A daylight saving time change can move this date.
 
 To remove a file at any time, use `DELETE /files/{fileID}`.
 

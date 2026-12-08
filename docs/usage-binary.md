@@ -20,7 +20,7 @@ $ curl -sSL "https://github.com/moov-io/ach/releases/download/v1.70.1/ach_1.70.1
 $ ./ach
 ```
 
-The server serves on `:8080` and the admin and metrics port on `:9090`. Use the same requests as in the [Docker page](/usage-docker/):
+The server serves on `:8080` and the admin and metrics port on `:9090`. Use the same requests as in the [Docker page]({{ '/usage-docker/' | relative_url }}):
 
 ```
 $ curl localhost:8080/ping
@@ -42,7 +42,7 @@ The server does not have a `-version` flag. Use the `/version` endpoint on the a
 | `-admin.addr` | `HTTP_ADMIN_BIND_ADDRESS` | Address to bind the admin HTTP server (metrics and version) on. The environmental variable overrides the flag. | `:9090` |
 | `-log.format` | `LOG_FORMAT` | Format of the log lines. The environmental variable overrides the flag. Options: `json`, `plain` | `plain` |
 
-The server has more settings, which are only environmental variables. See [server configuration](/server-config/).
+The server has more settings, which are only environmental variables. See [server configuration]({{ '/server-config/' | relative_url }}).
 
 Example with flags:
 

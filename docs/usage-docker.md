@@ -42,7 +42,7 @@ curl -X POST --data-binary "@./ppd-debit.ach" http://localhost:8080/files/create
 {"id":"<YOUR-UNIQUE-FILE-ID>","file":{"id":"<YOUR-UNIQUE-FILE-ID>","fileHeader":{"id":"","immediateDestination":"231380104","immediateOrigin":"121042882", ...}, ...},"error":null}
 ```
 
-The response has the `id` and the `file` as JSON. If the file fails validation, the response has status `400` and the `error`. The server still stores the file. See the [API reference](https://moov-io.github.io/ach/api/#post-/files/-fileID-).
+The response has the `id` and the `file` as JSON. If the file fails validation, the response has the `error`, and most validation errors return status `400`. The server still stores the file when its `id` is new. If the `id` already exists, the server keeps the earlier file and does not store the new one. See the [API reference](https://moov-io.github.io/ach/api/#post-/files/-fileID-).
 
 Read the ACH file (in JSON form):
 ```
