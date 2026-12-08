@@ -621,7 +621,7 @@ func decodeBalanceFileRequest(_ context.Context, r *http.Request) (interface{}, 
 	switch off.AccountType {
 	case ach.OffsetChecking, ach.OffsetSavings:
 	default:
-		return nil, badRequest(fmt.Errorf("unknown offset account type: %s", off.AccountType))
+		return nil, badRequest(errors.New("unknown offset account type: accountType must be checking or savings"))
 	}
 	return balanceFileRequest{
 		fileID:    fileID,
@@ -800,7 +800,10 @@ func decodeSegmentFileRequest(_ context.Context, r *http.Request) (interface{}, 
 
 	bs, err := readBody(r.Body)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, ErrRequestBodyTooLarge) {
+			return nil, err
+		}
+		return nil, badRequest(fmt.Errorf("segment file: %w", err))
 	}
 	if len(bytes.TrimSpace(bs)) == 0 {
 		return nil, badRequest(fmt.Errorf("segment file: %w", ErrMissingFile))

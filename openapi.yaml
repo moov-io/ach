@@ -61,7 +61,8 @@ paths:
       description: |
         Create a new File object from either the plaintext or JSON representation. The service picks a random File ID, unless the JSON body has an `id`.
         This endpoint is the same as POST /files/{fileID} with a fileID of `create`.
-        The service stores a File even if it fails validation, and the 400 response has the File ID so the File can be fixed with other calls.
+        The service stores a File that fails validation, and the 400 response has the File ID so the File can be fixed with other calls.
+        If a File with the same ID exists, the service does not store the new File and the 400 response has the `error` `already exists`. The ID in that response is the ID of the File that exists.
       operationId: createFileWithGeneratedID
       parameters:
         - $ref: "#/components/parameters/X-Request-ID"
@@ -126,7 +127,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/CreateFileResponse'
         '400':
-          description: "The File is not valid. The service stored it. See error in response body"
+          description: "The File is not valid, or a File with the same ID exists. See error in response body"
           content:
             application/json:
               schema:
@@ -509,7 +510,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Offset'
+              $ref: '#/components/schemas/BalanceFileRequest'
       responses:
         '200':
           description: The ID of the new balanced File
@@ -1075,6 +1076,31 @@ components:
           type: string
           description: An error message describing the problem intended for humans.
           example: Validation error(s) present.
+    BalanceFileRequest:
+      properties:
+        routingNumber:
+          type: string
+          description: ABA routing number
+          example: "987654320"
+        accountNumber:
+          type: string
+          description: Account number used to offset records
+          example: "216112"
+        accountType:
+          type: string
+          description: Account type used in offset record. Supported values are checking and savings.
+          example: checking
+          enum:
+            - checking
+            - savings
+        description:
+          type: string
+          description: Optional memo for Offset EntryDetail record
+          example: OFFSET
+      required:
+        - routingNumber
+        - accountNumber
+        - accountType
     BalanceFileResponse:
       properties:
         id:
@@ -1083,7 +1109,8 @@ components:
           example: "1e522dc8"
         error:
           type: string
-          description: An error message describing the problem intended for humans.
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the File was balanced.
     ReverseFileRequest:
       properties:
         effectiveEntryDate:

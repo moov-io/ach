@@ -20,12 +20,14 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/moov-io/ach"
 	"github.com/moov-io/base/log"
@@ -130,4 +132,28 @@ func TestBadInput__CreateFileEndpointNilFile(t *testing.T) {
 	resp, err := createFileEndpoint(svc, repo, nil)(context.Background(), createFileRequest{})
 	require.ErrorIs(t, err, ErrMissingFile)
 	require.NotNil(t, resp)
+}
+
+func TestBadInput__SegmentBodyReadError(t *testing.T) {
+	repo := NewRepositoryInMemory(testTTLDuration, log.NewNopLogger())
+	router := MakeHTTPHandler(NewService(repo), repo, kitlog.NewNopLogger())
+
+	req := httptest.NewRequest("POST", "/segment", io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF)))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestBadInput__BalanceAccountTypeNotInError(t *testing.T) {
+	repo := NewRepositoryInMemory(testTTLDuration, log.NewNopLogger())
+	router := MakeHTTPHandler(NewService(repo), repo, kitlog.NewNopLogger())
+
+	body := `{"routingNumber":"121042882","accountNumber":"123","accountType":"secret-value"}`
+	req := httptest.NewRequest("POST", "/files/missing/balance", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.NotContains(t, w.Body.String(), "secret-value")
 }

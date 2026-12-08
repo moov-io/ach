@@ -39,7 +39,7 @@ batch.WithOffset(&ach.Offset{
 
 The [HTTP server](https://moov-io.github.io/ach/usage-docker/) supports [balancing existing batches](https://moov-io.github.io/ach/api/#post-/files/-fileID-/balance) and [adding new batches to be balanced](https://moov-io.github.io/ach/api/#post-/files/-fileID-/batches).
 
-The balance endpoint needs the offset account in the request body. The `routingNumber`, `accountNumber` and `accountType` fields are required. The `accountType` is `checking` or `savings`. The server stores the balanced file as a new file and returns its ID.
+The balance endpoint needs the offset account in the request body. The `routingNumber`, `accountNumber` and `accountType` fields are required. The `accountType` is `checking` or `savings`. The `description` field is optional. The server stores the balanced file as a new file and returns its ID.
 
 ```
 curl -X POST -d '{"routingNumber":"121042882","accountNumber":"123456789","accountType":"checking","description":"OFFSET"}' http://localhost:8080/files/{fileID}/balance
