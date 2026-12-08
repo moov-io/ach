@@ -1347,6 +1347,12 @@ func TestIATBatch__ServiceClassCodeInFile(t *testing.T) {
 		require.NoError(t, err)
 		_, err = FileFromJSON(bs)
 		requireServiceClassTranCodeError(t, err, tc.serviceClassCode, tc.transactionCode)
+
+		// Custom transaction code validation skips the check, as it does for domestic batches
+		_, err = FileFromJSONWith(bs, &ValidateOpts{
+			CheckTransactionCode: func(code int) error { return nil },
+		})
+		require.NoError(t, err)
 	}
 }
 

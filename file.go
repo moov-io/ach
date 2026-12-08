@@ -501,6 +501,7 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 
 		for _, e := range iatBatch.Entries {
 			setIATEntryRecordType(e)
+			e.SetValidation(f.validateOpts)
 		}
 
 		if err := iatBatch.build(); err != nil {
