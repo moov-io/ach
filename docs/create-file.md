@@ -79,7 +79,7 @@ A successful request returns status `200` and a JSON object with the file `id` a
 
 The server stores a file even if the file fails validation. The response then has status `400`, the `error` text, and the `id` and `file`. Use the `id` to get the file, change it, and validate it again. Call `DELETE /files/{fileID}` to remove a file that you do not want to keep.
 
-If a file with the same `id` exists, the server does not store the new file. The `error` is `already exists`, and the `id` is the ID of the file that exists.
+If a file with the same `id` exists, the server does not store the new file. The `error` is `already exists`, and the `id` is the ID of the file that exists. The `file` is the file that the request sent.
 
 ```
 {"id":"3f2d23ee214","file":{...},"error":"..."}
@@ -87,7 +87,7 @@ If a file with the same `id` exists, the server does not store the new file. The
 
 The `ID` and `File` keys in a `400` response are older names of `id` and `file`. They have the same values. Use `id` and `file`, which match the success response.
 
-A request that is too large, or has a query parameter that is not valid, returns only the `error` key.
+A request that has a query parameter that is not valid returns status `400` and only the `error` key. A request that is too large returns status `413` and only the `error` key.
 
 `DELETE /files/{fileID}` returns `{"err":null,"error":null}`. The `err` key is an older name of `error`. Use `error`.
 

@@ -132,9 +132,9 @@ paths:
         '400':
           description: |
             The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
-            If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists.
+            If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists. The `file` is the File that the request sent.
             The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
-            A body that is too large, or a query parameter that is not valid, has only the `error` key.
+            A query parameter that is not valid has only the `error` key. A body that is too large returns status 413 with only the `error` key.
           content:
             application/json:
               schema:
@@ -262,9 +262,9 @@ paths:
         '400':
           description: |
             The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
-            If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists.
+            If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists. The `file` is the File that the request sent.
             The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
-            A body that is too large, or a query parameter that is not valid, has only the `error` key.
+            A query parameter that is not valid has only the `error` key. A body that is too large returns status 413 with only the `error` key.
           content:
             application/json:
               schema:
