@@ -46,7 +46,7 @@ spec:
       port: 9090
       targetPort: 9090
 ---
-apiVersion: extensions/v1beta1
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: ach
@@ -64,7 +64,7 @@ spec:
         app: ach
     spec:
       containers:
-      - image: moov/ach:v1.0.0
+      - image: moov/ach:v1.70.1
         imagePullPolicy: Always
         name: ach
         args:

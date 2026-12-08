@@ -11,7 +11,7 @@ menubar: docs-menu
 This project uses [Go Modules](https://go.dev/blog/using-go-modules) and Go v1.26 or newer. See [Golang's install instructions](https://golang.org/doc/install) for help in setting up Go. You can download the source code and we offer [tagged and released versions](https://github.com/moov-io/ach/releases/latest) as well. We highly recommend you use a tagged release for production.
 
 ```
-$ git clone git@github.com:moov-io/ach.git
+$ git clone https://github.com/moov-io/ach.git
 
 # Pull down into the Go Module cache
 $ go get -u github.com/moov-io/ach

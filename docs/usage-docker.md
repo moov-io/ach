@@ -16,6 +16,11 @@ docker pull moov/ach:latest
 docker run -p 8080:8080 -p 9090:9090 moov/ach:latest
 ```
 
+Or save the [`docker-compose.yml`](https://github.com/moov-io/ach/blob/master/docker-compose.yml) file from this repository and run `docker compose up` in the same folder. It publishes the HTTP port `8080` and the admin and metrics port `9090`:
+```
+docker compose up
+```
+
 List files stored in-memory:
 ```
 curl localhost:8080/files
@@ -24,13 +29,20 @@ curl localhost:8080/files
 {"files":[],"error":null}
 ```
 
+Download an example ACH file. You can also use the file `test/testdata/ppd-debit.ach` in a [clone of this repository](https://github.com/moov-io/ach).
+```
+curl -sSLO https://raw.githubusercontent.com/moov-io/ach/master/test/testdata/ppd-debit.ach
+```
+
 Create a file on the HTTP server:
 ```
-curl -X POST --data-binary "@./test/testdata/ppd-debit.ach" http://localhost:8080/files/create
+curl -X POST --data-binary "@./ppd-debit.ach" http://localhost:8080/files/create
 ```
 ```
-{"id":"<YOUR-UNIQUE-FILE-ID>","error":null}
+{"id":"<YOUR-UNIQUE-FILE-ID>","file":{"id":"<YOUR-UNIQUE-FILE-ID>","fileHeader":{"id":"","immediateDestination":"231380104","immediateOrigin":"121042882", ...},"error":null}
 ```
+
+The response has the `id` and the `file` as JSON. If the file fails validation, the response has status `400` and the `error`. The server still stores the file. See [Responses and errors](https://moov-io.github.io/ach/create-file/#responses-and-errors).
 
 Read the ACH file (in JSON form):
 ```

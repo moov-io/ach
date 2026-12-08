@@ -77,16 +77,16 @@ Provide a JSON file with [validation options](https://moov-io.github.io/ach/crea
 
 ```json
 {
-  "RequireABAOrigin": true,
-  "BypassOriginValidation": false,
-  "BypassDestinationValidation": false,
-  "CustomTraceNumbers": true,
-  "CustomReturnCodes": true,
-  "AllowZeroBatches": true,
-  "AllowZeroEntries": true,
-  "AllowMissingFileHeader": true,
-  "AllowMissingFileControl": true,
-  "SkipAll": false
+  "requireABAOrigin": true,
+  "bypassOriginValidation": false,
+  "bypassDestinationValidation": false,
+  "customTraceNumbers": true,
+  "customReturnCodes": true,
+  "allowZeroBatches": true,
+  "allowZeroEntryAmount": true,
+  "allowMissingFileHeader": true,
+  "allowMissingFileControl": true,
+  "skipAll": false
 }
 ```
 

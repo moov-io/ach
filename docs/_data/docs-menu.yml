@@ -9,6 +9,8 @@
   items:
     - name: Docker
       link: /usage-docker/
+    - name: Release binary
+      link: /usage-binary/
     - name: Google Cloud Run
       link: /usage-google-cloud/
     - name: Server config
