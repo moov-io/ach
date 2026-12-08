@@ -208,11 +208,28 @@ paths:
               schema:
                 $ref: '#/components/schemas/CreateFileResponse'
         '400':
-          description: "Invalid File Header Object"
+          description: |
+            The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
+            If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists. The `file` is the File that the request sent.
+            The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateFileErrorResponse'
+        '413':
+          description: The request body is too large. The response has only the `error` key.
           content:
             application/json:
               schema:
                 $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
+        '500':
+          description: |
+            A query parameter is not valid. The response has only the `error` key.
+            A body that has no file header or no file control record, such as an empty body, can also return this status. The service stores the File it read, so the response then has the `id`, `file`, `ID`, `File` and `error` keys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateFileErrorResponse'
     get:
       tags: ['ACH Files']
       summary: Retrieve File
@@ -262,7 +279,11 @@ paths:
             type: string
       responses:
         '200':
-          description: Permanently deleted File.
+          description: Permanently deleted File. The `err` key is an older name of `error`. They have the same value and `err` stays for existing clients.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteFileResponse'
         '404':
           description: A File with the specified ID was not found.
   /files/{fileID}/new:
@@ -330,11 +351,28 @@ paths:
               schema:
                 $ref: '#/components/schemas/CreateFileResponse'
         '400':
-          description: "Invalid File Header Object"
+          description: |
+            The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
+            If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists. The `file` is the File that the request sent.
+            The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateFileErrorResponse'
+        '413':
+          description: The request body is too large. The response has only the `error` key.
           content:
             application/json:
               schema:
                 $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
+        '500':
+          description: |
+            A query parameter is not valid. The response has only the `error` key.
+            A body that has no file header or no file control record, such as an empty body, can also return this status. The service stores the File it read, so the response then has the `id`, `file`, `ID`, `File` and `error` keys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateFileErrorResponse'
   /files/{fileID}/build:
     get:
       tags: ['ACH Files']
@@ -1076,6 +1114,39 @@ components:
           type: string
           description: An error message describing the problem intended for humans.
           example: Validation error(s) present.
+    CreateFileErrorResponse:
+      description: A response for a File that is not valid. The `file` is the File as the server read it, so it can have values that a valid File does not have.
+      properties:
+        id:
+          type: string
+          description: File ID
+          example: "1e522dc8"
+        file:
+          type: object
+          description: The File that the request sent. It can have values that are not valid.
+        ID:
+          type: string
+          deprecated: true
+          description: The same value as `id`. Use `id`.
+        File:
+          type: object
+          deprecated: true
+          description: The same value as `file`. Use `file`.
+        error:
+          type: string
+          description: An error message describing the problem intended for humans.
+          example: Validation error(s) present.
+    DeleteFileResponse:
+      properties:
+        error:
+          type: string
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the File was deleted.
+        err:
+          type: string
+          nullable: true
+          deprecated: true
+          description: The same value as `error`. Use `error`.
     BalanceFileRequest:
       properties:
         routingNumber:
