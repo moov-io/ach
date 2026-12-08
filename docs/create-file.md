@@ -77,7 +77,7 @@ A successful request returns status `200` and a JSON object with the file `id` a
 {"id":"3f2d23ee214","file":{...},"error":null}
 ```
 
-The server stores a file even if the file fails validation. The response then has status `400`, the `error` text, and the `id` and `file`. Use the `id` to get the file, change it, and validate it again. Call `DELETE /files/{fileID}` to remove a file that you do not want to keep.
+The server stores a file even if the file fails validation. The response then has status `400`, the `error` text, and the `id` and `file`. Use the `id` to get the file and validate it again. To change the batches, use the [batches endpoints](https://moov-io.github.io/ach/api/#post-/files/-fileID-/batches). To change the file header, call `DELETE /files/{fileID}` and create the file again with the new header, because a request with the same `id` returns `already exists`. Call `DELETE /files/{fileID}` also to remove a file that you do not want to keep.
 
 If a file with the same `id` exists, the server does not store the new file. The `error` is `already exists`, and the `id` is the ID of the file that exists. The `file` is the file that the request sent.
 
@@ -87,7 +87,7 @@ If a file with the same `id` exists, the server does not store the new file. The
 
 The `ID` and `File` keys in a `400` response are older names of `id` and `file`. They have the same values. Use `id` and `file`, which match the success response.
 
-A request that has a query parameter that is not valid returns only the `error` key. A request that is too large returns status `413` and only the `error` key.
+A request that has a query parameter that is not valid returns status `500` and only the `error` key. A request that is too large returns status `413` and only the `error` key.
 
 `DELETE /files/{fileID}` returns `{"err":null,"error":null}`. The `err` key is an older name of `error`. Use `error`.
 

@@ -18,6 +18,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -154,4 +155,12 @@ func TestResponseKeys__CreateFileExistingIDAndInvalid(t *testing.T) {
 	stored, err := repo.FindFile("existing")
 	require.NoError(t, err)
 	require.Same(t, f, stored)
+}
+
+func TestResponseKeys__DeleteFileErrorEncoding(t *testing.T) {
+	w := httptest.NewRecorder()
+	require.NoError(t, encodeResponse(context.Background(), w, deleteFileResponse{Err: ErrNotFound}))
+
+	require.Equal(t, http.StatusNotFound, w.Code)
+	require.JSONEq(t, `{"err":"not found","error":"not found"}`, w.Body.String())
 }

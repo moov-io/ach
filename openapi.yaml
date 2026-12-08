@@ -134,13 +134,15 @@ paths:
             The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
             If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists. The `file` is the File that the request sent.
             The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
-            A query parameter that is not valid also returns only the `error` key.
+            A response for a query parameter that is not valid has only the `error` key. See the `500` response.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CreateFileResponse'
+                $ref: '#/components/schemas/CreateFileErrorResponse'
         '413':
           description: The request body is too large. See error in response body
+        '500':
+          description: A query parameter is not valid. A body that has no file header or no file control record, such as an empty body, can also return this status. See error in response body
     get:
       tags: ['ACH Files']
       summary: Retrieve File
@@ -266,13 +268,15 @@ paths:
             The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
             If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists. The `file` is the File that the request sent.
             The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
-            A query parameter that is not valid also returns only the `error` key.
+            A response for a query parameter that is not valid has only the `error` key. See the `500` response.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CreateFileResponse'
+                $ref: '#/components/schemas/CreateFileErrorResponse'
         '413':
           description: The request body is too large. See error in response body
+        '500':
+          description: A query parameter is not valid. A body that has no file header or no file control record, such as an empty body, can also return this status. See error in response body
   /files/{fileID}/build:
     get:
       tags: ['ACH Files']
@@ -971,6 +975,28 @@ components:
           example: "1e522dc8"
         file:
           $ref: '#/components/schemas/File'
+        error:
+          type: string
+          description: An error message describing the problem intended for humans.
+          example: Validation error(s) present.
+    CreateFileErrorResponse:
+      description: A response for a File that is not valid. The `file` is the File as the server read it, so it can have values that a valid File does not have.
+      properties:
+        id:
+          type: string
+          description: File ID
+          example: "1e522dc8"
+        file:
+          type: object
+          description: The File that the request sent. It can have values that are not valid.
+        ID:
+          type: string
+          deprecated: true
+          description: The same value as `id`. Use `id`.
+        File:
+          type: object
+          deprecated: true
+          description: The same value as `file`. Use `file`.
         error:
           type: string
           description: An error message describing the problem intended for humans.

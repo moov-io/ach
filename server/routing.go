@@ -267,6 +267,11 @@ func marshalStructWithError(in interface{}, w http.ResponseWriter) error {
 		}
 		if err, ok := value.(error); ok {
 			out["error"] = err.Error()
+
+			// Keep an older error key, such as "err" in the delete file response.
+			if tag := jsonName(field); tag != "" && tag != "error" && tag != name {
+				out[tag] = err.Error()
+			}
 		} else {
 			out[name] = value
 
