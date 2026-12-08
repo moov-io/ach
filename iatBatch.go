@@ -679,23 +679,16 @@ func (iatBatch *IATBatch) Validate() error {
 	return nil
 }
 
-// validTranCodeForServiceClassCode returns an error for a debit in a credits only (220) batch
-// or a credit in a debits only (225) batch, as Batch.ValidTranCodeForServiceClassCode does.
+// validTranCodeForServiceClassCode returns an error when the entry's TransactionCode isn't allowed by the
+// batch's ServiceClassCode, such as a debit in a credits only (220) batch. Domestic batches make the same
+// check with Batch.ValidTranCodeForServiceClassCode.
 func (iatBatch *IATBatch) validTranCodeForServiceClassCode(entry *IATEntryDetail) error {
-	if entry.validateOpts != nil && entry.validateOpts.CheckTransactionCode != nil {
-		// We're unable to validate the ServiceClassCode with custom TransactionCode validation.
+	if iatBatch.Header == nil || entry == nil {
 		return nil
 	}
-
-	switch iatBatch.Header.ServiceClassCode {
-	case CreditsOnly:
-		if creditOrDebit(entry.TransactionCode) != "C" {
-			return iatBatch.Error("TransactionCode", NewErrBatchServiceClassTranCode(iatBatch.Header.ServiceClassCode, entry.TransactionCode))
-		}
-	case DebitsOnly:
-		if creditOrDebit(entry.TransactionCode) != "D" {
-			return iatBatch.Error("TransactionCode", NewErrBatchServiceClassTranCode(iatBatch.Header.ServiceClassCode, entry.TransactionCode))
-		}
+	field, value, err := checkTranCodeForServiceClassCode(iatBatch.Header.ServiceClassCode, entry.TransactionCode, entry.validateOpts)
+	if err != nil {
+		return iatBatch.Error(field, err, value)
 	}
 	return nil
 }

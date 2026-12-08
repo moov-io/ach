@@ -1190,6 +1190,9 @@ func (f *File) validateBatches(opts *ValidateOpts) error {
 			if err := ed.Validate(); err != nil {
 				return err
 			}
+			if err := f.IATBatches[i].validTranCodeForServiceClassCode(ed); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
