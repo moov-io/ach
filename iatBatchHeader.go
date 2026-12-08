@@ -505,6 +505,12 @@ func (iatBh *IATBatchHeader) Equal(other *IATBatchHeader) bool {
 	if iatBh.ForeignExchangeIndicator != other.ForeignExchangeIndicator {
 		return false
 	}
+	if iatBh.ForeignExchangeReferenceIndicator != other.ForeignExchangeReferenceIndicator {
+		return false
+	}
+	if iatBh.ForeignExchangeReference != other.ForeignExchangeReference {
+		return false
+	}
 	if iatBh.ISODestinationCountryCode != other.ISODestinationCountryCode {
 		return false
 	}
@@ -521,6 +527,9 @@ func (iatBh *IATBatchHeader) Equal(other *IATBatchHeader) bool {
 		return false
 	}
 	if iatBh.ISODestinationCurrencyCode != other.ISODestinationCurrencyCode {
+		return false
+	}
+	if iatBh.EffectiveEntryDate != other.EffectiveEntryDate {
 		return false
 	}
 	if iatBh.ODFIIdentification != other.ODFIIdentification {
