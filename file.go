@@ -1510,7 +1510,7 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 
 				entries := batch.GetADVEntries()
 				for _, entry := range entries {
-					err := segmentFileBatchAddADVEntry(creditBatch, debitBatch, entry)
+					err := segmentFileBatchAddADVEntry(creditBatch, debitBatch, cloneSegmentADVEntryDetail(entry))
 					if err != nil {
 						return err
 					}
@@ -1535,9 +1535,16 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 				dbh := createSegmentFileBatchHeader(DebitsOnly, bh)
 				debitBatch, _ = NewBatch(dbh)
 
+				// Keep the source batch's validation options, so that Create does not
+				// replace custom TraceNumbers in the copied entries.
+				if core := segmentBatchCore(batch); core != nil && core.validateOpts != nil {
+					creditBatch.SetValidation(core.validateOpts)
+					debitBatch.SetValidation(core.validateOpts)
+				}
+
 				entries := batch.GetEntries()
 				for _, entry := range entries {
-					err := segmentFileBatchAddEntry(creditBatch, debitBatch, entry)
+					err := segmentFileBatchAddEntry(creditBatch, debitBatch, cloneSegmentEntryDetail(entry))
 					if err != nil {
 						return err
 					}
@@ -1552,9 +1559,9 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 					debitFile.AddBatch(debitBatch)
 				}
 			case CreditsOnly:
-				creditFile.AddBatch(batch)
+				creditFile.AddBatch(cloneSegmentBatch(batch))
 			case DebitsOnly:
-				debitFile.AddBatch(batch)
+				debitFile.AddBatch(cloneSegmentBatch(batch))
 			}
 		}
 	}
@@ -1573,6 +1580,10 @@ func (f *File) segmentFileIATBatches(creditFile, debitFile *File) {
 
 			dbh := createSegmentFileIATBatchHeader(DebitsOnly, IATBh)
 			debitIATBatch := NewIATBatch(dbh)
+			if opts := iatb.validateOpts; opts != nil {
+				creditIATBatch.SetValidation(opts)
+				debitIATBatch.SetValidation(opts)
+			}
 
 			entries := iatb.GetEntries()
 			for _, IATEntry := range entries {
@@ -1581,12 +1592,12 @@ func (f *File) segmentFileIATBatches(creditFile, debitFile *File) {
 					SavingsCredit, SavingsReturnNOCCredit, SavingsPrenoteCredit, SavingsZeroDollarRemittanceCredit,
 					GLCredit, GLReturnNOCCredit, GLPrenoteCredit, GLZeroDollarRemittanceCredit,
 					LoanCredit, LoanReturnNOCCredit, LoanPrenoteCredit, LoanZeroDollarRemittanceCredit:
-					creditIATBatch.AddEntry(IATEntry)
+					creditIATBatch.AddEntry(cloneSegmentIATEntryDetail(IATEntry))
 				case CheckingDebit, CheckingReturnNOCDebit, CheckingPrenoteDebit, CheckingZeroDollarRemittanceDebit,
 					SavingsDebit, SavingsReturnNOCDebit, SavingsPrenoteDebit, SavingsZeroDollarRemittanceDebit,
 					GLDebit, GLReturnNOCDebit, GLPrenoteDebit, GLZeroDollarRemittanceDebit,
 					LoanDebit, LoanReturnNOCDebit:
-					debitIATBatch.AddEntry(IATEntry)
+					debitIATBatch.AddEntry(cloneSegmentIATEntryDetail(IATEntry))
 				}
 			}
 
@@ -1599,12 +1610,140 @@ func (f *File) segmentFileIATBatches(creditFile, debitFile *File) {
 				debitFile.AddIATBatch(debitIATBatch)
 			}
 		case CreditsOnly:
-			creditFile.AddIATBatch(iatb)
+			creditFile.AddIATBatch(cloneSegmentIATBatch(iatb))
 		case DebitsOnly:
-			debitFile.AddIATBatch(iatb)
+			debitFile.AddIATBatch(cloneSegmentIATBatch(iatb))
 		}
 	}
 
+}
+
+// cloneSegmentBatch returns a copy of a credits-only or debits-only batch for a
+// segmented file. The copy has its own BatchHeader, BatchControl and entries
+// (including their addenda), so that File.Create on the segmented file, which
+// numbers batches and annotates line numbers, does not change the source file.
+func cloneSegmentBatch(batch Batcher) Batcher {
+	core := segmentBatchCore(batch)
+	if core == nil {
+		// All Batcher types in this package embed Batch, so this is only for other implementations.
+		return batch
+	}
+	// ADVEntries and ADVControl are not copied: ADV batches use service class 280
+	// and do not come to this function.
+	// Copy the Batch value so that the copy keeps its validation options, offset and category.
+	cloned := ConvertBatchType(*core)
+	clonedCore := segmentBatchCore(cloned)
+	clonedCore.Header = clonePtr(core.Header)
+	clonedCore.Control = clonePtr(core.Control)
+	if core.Entries != nil {
+		entries := make([]*EntryDetail, len(core.Entries))
+		for i, entry := range core.Entries {
+			entries[i] = cloneSegmentEntryDetail(entry)
+		}
+		clonedCore.Entries = entries
+	}
+	return cloned
+}
+
+func clonePtr[T any](v *T) *T {
+	if v == nil {
+		return nil
+	}
+	cp := *v
+	return &cp
+}
+
+func cloneSegmentEntryDetail(entry *EntryDetail) *EntryDetail {
+	cp := clonePtr(entry)
+	if cp == nil {
+		return nil
+	}
+	cp.Addenda02 = clonePtr(entry.Addenda02)
+	if entry.Addenda05 != nil {
+		cp.Addenda05 = make([]*Addenda05, len(entry.Addenda05))
+		for i, a := range entry.Addenda05 {
+			cp.Addenda05[i] = clonePtr(a)
+		}
+	}
+	cp.Addenda98 = clonePtr(entry.Addenda98)
+	cp.Addenda98Refused = clonePtr(entry.Addenda98Refused)
+	cp.Addenda99 = clonePtr(entry.Addenda99)
+	cp.Addenda99Dishonored = clonePtr(entry.Addenda99Dishonored)
+	cp.Addenda99Contested = clonePtr(entry.Addenda99Contested)
+	return cp
+}
+
+// cloneSegmentIATBatch returns a copy of a credits-only or debits-only IAT batch
+// for a segmented file, with its own IATBatchHeader, BatchControl and entries
+// (including their addenda).
+func cloneSegmentIATBatch(iatBatch IATBatch) IATBatch {
+	cp := iatBatch
+	cp.Header = clonePtr(iatBatch.Header)
+	cp.Control = clonePtr(iatBatch.Control)
+	if iatBatch.Entries != nil {
+		entries := make([]*IATEntryDetail, len(iatBatch.Entries))
+		for i, entry := range iatBatch.Entries {
+			entries[i] = cloneSegmentIATEntryDetail(entry)
+		}
+		cp.Entries = entries
+	}
+	return cp
+}
+
+func cloneSegmentIATEntryDetail(entry *IATEntryDetail) *IATEntryDetail {
+	cp := clonePtr(entry)
+	if cp == nil {
+		return nil
+	}
+	cp.Addenda10 = clonePtr(entry.Addenda10)
+	cp.Addenda11 = clonePtr(entry.Addenda11)
+	cp.Addenda12 = clonePtr(entry.Addenda12)
+	cp.Addenda13 = clonePtr(entry.Addenda13)
+	cp.Addenda14 = clonePtr(entry.Addenda14)
+	cp.Addenda15 = clonePtr(entry.Addenda15)
+	cp.Addenda16 = clonePtr(entry.Addenda16)
+	if entry.Addenda17 != nil {
+		cp.Addenda17 = make([]*Addenda17, len(entry.Addenda17))
+		for i, a := range entry.Addenda17 {
+			cp.Addenda17[i] = clonePtr(a)
+		}
+	}
+	if entry.Addenda18 != nil {
+		cp.Addenda18 = make([]*Addenda18, len(entry.Addenda18))
+		for i, a := range entry.Addenda18 {
+			cp.Addenda18[i] = clonePtr(a)
+		}
+	}
+	cp.Addenda98 = clonePtr(entry.Addenda98)
+	cp.Addenda99 = clonePtr(entry.Addenda99)
+	return cp
+}
+
+func cloneSegmentADVEntryDetail(entry *ADVEntryDetail) *ADVEntryDetail {
+	cp := clonePtr(entry)
+	if cp == nil {
+		return nil
+	}
+	cp.Addenda99 = clonePtr(entry.Addenda99)
+	return cp
+}
+
+type segmentBatchCoreGetter interface {
+	segmentBatchCore() *Batch
+}
+
+// segmentBatchCore returns the Batch embedded in a Batcher. Every Batcher is a
+// pointer to Batch or to a struct that embeds Batch, so the method on *Batch is
+// promoted to all of them.
+func segmentBatchCore(batch Batcher) *Batch {
+	if g, ok := batch.(segmentBatchCoreGetter); ok {
+		return g.segmentBatchCore()
+	}
+	return nil
+}
+
+func (batch *Batch) segmentBatchCore() *Batch {
+	return batch
 }
 
 // createSegmentFileBatchHeader adds BatchHeader data for a debit/credit Segment File

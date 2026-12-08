@@ -3465,3 +3465,244 @@ func TestFileFromJSON_ADVOriginatorStatusCode(t *testing.T) {
 	require.Equal(t, 0, file.Batches[0].GetHeader().OriginatorStatusCode)
 	require.NoError(t, file.Validate())
 }
+
+func writeSegmentSource(t *testing.T, file *File) string {
+	t.Helper()
+	var buf bytes.Buffer
+	require.NoError(t, NewWriter(&buf).Write(file))
+	return buf.String()
+}
+
+func readSegmentSource(t *testing.T, name string) File {
+	t.Helper()
+	fd, err := os.Open(name)
+	require.NoError(t, err)
+	defer fd.Close()
+	file, err := NewReader(fd).Read()
+	require.NoError(t, err)
+	return file
+}
+
+// TestFile__SegmentFilePreservesSource checks that SegmentFile does not change the
+// source file when it has credits-only and debits-only batches (issue #2017), and
+// that Addenda02, Addenda05, Addenda98 and Addenda99 stay in the output files.
+func TestFile__SegmentFilePreservesSource(t *testing.T) {
+	cor := readSegmentSource(t, filepath.Join("test", "testdata", "cor-example.ach"))
+	pos := readSegmentSource(t, filepath.Join("test", "ach-pos-read", "pos-debit.ach"))
+
+	// Credits-only PPD batch with an Addenda05
+	creditHeader := mockBatchPPDHeader2()
+	creditHeader.ServiceClassCode = CreditsOnly
+	creditBatch := NewBatchPPD(creditHeader)
+	creditEntry := mockPPDEntryDetail2()
+	creditEntry.Addenda05 = []*Addenda05{mockAddenda05()}
+	creditEntry.AddendaRecordIndicator = 1
+	creditBatch.AddEntry(creditEntry)
+	require.NoError(t, creditBatch.Create())
+
+	// Debits-only PPD batch with a return Addenda99
+	debitHeader := mockBatchPPDHeader2()
+	debitHeader.ServiceClassCode = DebitsOnly
+	debitBatch := NewBatchPPD(debitHeader)
+	debitEntry := mockPPDEntryDetail2()
+	debitEntry.TransactionCode = CheckingDebit
+	debitEntry.Category = CategoryReturn
+	debitEntry.Addenda99 = mockAddenda99()
+	debitEntry.AddendaRecordIndicator = 1
+	debitBatch.AddEntry(debitEntry)
+	require.NoError(t, debitBatch.Create())
+
+	// Credits-only COR batch (Addenda98), credits-only PPD batch (Addenda05),
+	// debits-only POS batch (Addenda02) and debits-only PPD return batch (Addenda99)
+	file := NewFile()
+	file.SetHeader(cor.Header)
+	file.AddBatch(cor.Batches[0])
+	file.AddBatch(creditBatch)
+	file.AddBatch(pos.Batches[0])
+	file.AddBatch(debitBatch)
+	require.NoError(t, file.Create())
+	require.NoError(t, file.Validate())
+
+	var sourceNumbers []int
+	for _, b := range file.Batches {
+		sourceNumbers = append(sourceNumbers, b.GetHeader().BatchNumber)
+	}
+	require.Equal(t, []int{1, 2, 3, 4}, sourceNumbers)
+	before := writeSegmentSource(t, file)
+
+	credits, debits, err := file.SegmentFile(NewSegmentFileConfiguration())
+	require.NoError(t, err)
+
+	// The source file keeps its batch numbers and contents
+	require.NoError(t, file.Validate())
+	sourceNumbers = nil
+	for _, b := range file.Batches {
+		sourceNumbers = append(sourceNumbers, b.GetHeader().BatchNumber)
+		require.Equal(t, b.GetHeader().BatchNumber, b.GetControl().BatchNumber)
+	}
+	require.Equal(t, []int{1, 2, 3, 4}, sourceNumbers)
+	require.Equal(t, before, writeSegmentSource(t, file))
+
+	// Each output file numbers its batches from 1
+	require.NoError(t, credits.Validate())
+	require.NoError(t, debits.Validate())
+	require.Len(t, credits.Batches, 2)
+	require.Len(t, debits.Batches, 2)
+	for i, b := range credits.Batches {
+		require.Equal(t, i+1, b.GetHeader().BatchNumber)
+		require.Equal(t, i+1, b.GetControl().BatchNumber)
+	}
+	for i, b := range debits.Batches {
+		require.Equal(t, i+1, b.GetHeader().BatchNumber)
+		require.Equal(t, i+1, b.GetControl().BatchNumber)
+	}
+
+	// Addenda stay in the output files
+	creditAddenda98, creditAddenda05 := 0, 0
+	for _, b := range credits.Batches {
+		for _, e := range b.GetEntries() {
+			if e.Addenda98 != nil {
+				creditAddenda98++
+			}
+			creditAddenda05 += len(e.Addenda05)
+		}
+	}
+	require.Equal(t, 1, creditAddenda98)
+	require.Equal(t, 1, creditAddenda05)
+
+	debitAddenda02, debitAddenda99 := 0, 0
+	for _, b := range debits.Batches {
+		for _, e := range b.GetEntries() {
+			if e.Addenda02 != nil {
+				debitAddenda02++
+			}
+			if e.Addenda99 != nil {
+				debitAddenda99++
+			}
+		}
+	}
+	require.Equal(t, 1, debitAddenda02)
+	require.Equal(t, 1, debitAddenda99)
+}
+
+// TestFile__SegmentIATFilePreservesSource checks that SegmentFile does not change the
+// source file when it has credits-only and debits-only IAT batches (issue #2017), and
+// that IAT addenda 10-18, Addenda98 and Addenda99 stay in the output files.
+func TestFile__SegmentIATFilePreservesSource(t *testing.T) {
+	base := readSegmentSource(t, filepath.Join("test", "testdata", "20180716-IAT-A17-A18.ach"))
+	noc := readSegmentSource(t, filepath.Join("test", "testdata", "iat-addenda98.ach"))
+	debitFixture := readSegmentSource(t, filepath.Join("test", "testdata", "iat-debit.ach"))
+	require.Len(t, base.IATBatches, 2)
+
+	file := NewFile()
+	file.SetHeader(base.Header)
+	file.AddIATBatch(base.IATBatches[0]) // credits-only, Addenda10-18
+	debit := base.IATBatches[1]          // debits-only, Addenda10-18
+	debit.GetHeader().ServiceClassCode = DebitsOnly
+	debit.GetControl().ServiceClassCode = DebitsOnly
+	file.AddIATBatch(debit)
+	file.AddIATBatch(noc.IATBatches[0]) // credits-only, Addenda98
+	// Debits-only IAT batch with a return Addenda99. The testdata has no such batch,
+	// so add the Addenda99 to the entry of iat-debit.ach here.
+	debitReturn := debitFixture.IATBatches[0]
+	require.Equal(t, DebitsOnly, debitReturn.GetHeader().ServiceClassCode)
+	debitReturn.Entries[0].Addenda99 = mockIATAddenda99()
+	debitReturn.Entries[0].Category = CategoryReturn
+	// IAT returns cannot have Addenda17 or Addenda18
+	debitReturn.Entries[0].Addenda17 = nil
+	debitReturn.Entries[0].Addenda18 = nil
+	require.NoError(t, debitReturn.Create())
+	file.AddIATBatch(debitReturn)
+	require.NoError(t, file.Create())
+	require.NoError(t, file.Validate())
+
+	var sourceNumbers []int
+	for _, b := range file.IATBatches {
+		sourceNumbers = append(sourceNumbers, b.GetHeader().BatchNumber)
+	}
+	require.Equal(t, []int{1, 2, 3, 4}, sourceNumbers)
+	before := writeSegmentSource(t, file)
+
+	credits, debits, err := file.SegmentFile(NewSegmentFileConfiguration())
+	require.NoError(t, err)
+
+	// The source file keeps its batch numbers and contents
+	require.NoError(t, file.Validate())
+	sourceNumbers = nil
+	for _, b := range file.IATBatches {
+		sourceNumbers = append(sourceNumbers, b.GetHeader().BatchNumber)
+		require.Equal(t, b.GetHeader().BatchNumber, b.GetControl().BatchNumber)
+	}
+	require.Equal(t, []int{1, 2, 3, 4}, sourceNumbers)
+	require.Equal(t, before, writeSegmentSource(t, file))
+
+	// Each output file numbers its batches from 1
+	require.NoError(t, credits.Validate())
+	require.NoError(t, debits.Validate())
+	require.Len(t, credits.IATBatches, 2)
+	require.Len(t, debits.IATBatches, 2)
+	for i := range credits.IATBatches {
+		require.Equal(t, i+1, credits.IATBatches[i].GetHeader().BatchNumber)
+		require.Equal(t, i+1, credits.IATBatches[i].GetControl().BatchNumber)
+	}
+	for i := range debits.IATBatches {
+		require.Equal(t, i+1, debits.IATBatches[i].GetHeader().BatchNumber)
+		require.Equal(t, i+1, debits.IATBatches[i].GetControl().BatchNumber)
+	}
+
+	// IAT addenda stay in the output files
+	for _, tc := range []struct {
+		name string
+		file *File
+	}{
+		{"credit", credits},
+		{"debit", debits},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			full, addenda98, addenda99 := 0, 0, 0
+			for _, b := range tc.file.IATBatches {
+				for _, e := range b.GetEntries() {
+					if e.Addenda10 != nil && e.Addenda11 != nil && e.Addenda12 != nil && e.Addenda13 != nil &&
+						e.Addenda14 != nil && e.Addenda15 != nil && e.Addenda16 != nil &&
+						len(e.Addenda17) > 0 && len(e.Addenda18) > 0 {
+						full++
+					}
+					if e.Addenda98 != nil {
+						addenda98++
+					}
+					if e.Addenda99 != nil {
+						addenda99++
+					}
+				}
+			}
+			require.Equal(t, 1, full, "entry with Addenda10-18")
+			if tc.name == "credit" {
+				require.Equal(t, 1, addenda98)
+			} else {
+				require.Equal(t, 1, addenda99)
+			}
+		})
+	}
+}
+
+// TestFile__SegmentFilePreservesMixedAndADVSource checks that SegmentFile does not
+// change the source file when it has mixed (200) batches, mixed IAT batches or ADV batches.
+func TestFile__SegmentFilePreservesMixedAndADVSource(t *testing.T) {
+	for _, name := range []string{
+		filepath.Join("test", "testdata", "ppd-mixedDebitCredit.ach"),
+		filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach"),
+		filepath.Join("test", "testdata", "adv.ach"),
+	} {
+		t.Run(filepath.Base(name), func(t *testing.T) {
+			file := readSegmentSource(t, name)
+			require.NoError(t, file.Validate())
+			before := writeSegmentSource(t, &file)
+
+			_, _, err := file.SegmentFile(NewSegmentFileConfiguration())
+			require.NoError(t, err)
+
+			require.NoError(t, file.Validate())
+			require.Equal(t, before, writeSegmentSource(t, &file))
+		})
+	}
+}
