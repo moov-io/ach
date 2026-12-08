@@ -109,7 +109,8 @@ func createFileEndpoint(s Service, r Repository, logger log.Logger) endpoint.End
 			File: req.File,
 			Err:  err,
 		}
-		if req.parseError != nil {
+		// A file that was not stored because its ID exists is the more important error.
+		if req.parseError != nil && !errors.Is(err, ErrAlreadyExists) {
 			resp.Err = req.parseError
 		}
 

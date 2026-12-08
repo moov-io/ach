@@ -129,3 +129,29 @@ func TestResponseKeys__DeleteFileResponseError(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"err":"not found","error":"not found"}`, string(bs))
 }
+
+func TestResponseKeys__CreateFileExistingIDAndInvalid(t *testing.T) {
+	repo := NewRepositoryInMemory(testTTLDuration, log.NewNopLogger())
+	router := MakeHTTPHandler(NewService(repo), repo, kitlog.NewNopLogger())
+
+	f := ach.NewFile()
+	f.ID = "existing"
+	require.NoError(t, repo.StoreFile(f))
+
+	// The new file is not valid and its ID exists. The server does not store it.
+	body := `{"id":"existing","fileHeader":{"immediateDestination":"x"}}`
+	req := httptest.NewRequest("POST", "/files/create", strings.NewReader(body))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	keys := decodeKeys(t, w)
+
+	var msg string
+	require.NoError(t, json.Unmarshal(keys["error"], &msg))
+	require.Equal(t, ErrAlreadyExists.Error(), msg)
+
+	stored, err := repo.FindFile("existing")
+	require.NoError(t, err)
+	require.Same(t, f, stored)
+}
