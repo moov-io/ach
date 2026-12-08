@@ -1659,6 +1659,12 @@ func isNilSegmentValue(v reflect.Value) bool {
 	}
 }
 
+// segmentPointerValue returns the pointer that the pointer value v holds, also
+// when v is in an unexported field of a struct that is not addressable.
+func segmentPointerValue(v reflect.Value) unsafe.Pointer {
+	return v.UnsafePointer()
+}
+
 // segmentWritable returns a value for v that reflection can read and set, also
 // when v is, or is inside, an unexported field. A value that is not addressable
 // is returned unchanged.
@@ -1898,7 +1904,7 @@ func collectSegmentBatchCores(v reflect.Value, depth int, cores *[]*Batch) {
 	switch v.Kind() { //nolint:exhaustive
 	case reflect.Pointer:
 		if v.Type() == reflect.TypeOf((*Batch)(nil)) {
-			if core, ok := v.Interface().(*Batch); ok {
+			if core := (*Batch)(segmentPointerValue(v)); core != nil {
 				*cores = append(*cores, core)
 			}
 			return
