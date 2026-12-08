@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"math/big"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -971,6 +972,63 @@ func TestMergeFiles_PreserveBatchNumbersOnOverflow(t *testing.T) {
 				}
 				require.Equal(t, opts, f.GetValidation(), "output file %d", i+1)
 			}
+		})
+	}
+}
+
+func TestMergeFiles__IATBatchHeaderFields(t *testing.T) {
+	newFile := func(t *testing.T, traceNumber string, modify func(bh *IATBatchHeader)) *File {
+		t.Helper()
+
+		bh := mockIATBatchHeaderFF()
+		bh.EffectiveEntryDate = "261209"
+		modify(bh)
+
+		entry := mockIATEntryDetailWithAddendas()
+		entry.TraceNumber = traceNumber
+
+		batch := NewIATBatch(bh)
+		batch.AddEntry(entry)
+		require.NoError(t, batch.Create())
+
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.AddIATBatch(batch)
+		require.NoError(t, file.Create())
+		return file
+	}
+
+	cases := []struct {
+		name   string
+		modify func(bh *IATBatchHeader)
+	}{
+		{"EffectiveEntryDate", func(bh *IATBatchHeader) { bh.EffectiveEntryDate = "261215" }},
+		{"ForeignExchangeReferenceIndicator", func(bh *IATBatchHeader) { bh.ForeignExchangeReferenceIndicator = 2 }},
+		{"ForeignExchangeReference", func(bh *IATBatchHeader) { bh.ForeignExchangeReference = "1.2345" }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f1 := newFile(t, "231380100000001", func(*IATBatchHeader) {})
+			f2 := newFile(t, "231380100000002", tc.modify)
+
+			out, err := MergeFiles([]*File{f1, f2})
+			require.NoError(t, err)
+			require.Len(t, out, 1)
+			require.Len(t, out[0].IATBatches, 2)
+
+			var got []*IATBatchHeader
+			for _, batch := range out[0].IATBatches {
+				require.Len(t, batch.Entries, 1)
+				got = append(got, batch.Header)
+			}
+			for _, want := range []*IATBatchHeader{f1.IATBatches[0].Header, f2.IATBatches[0].Header} {
+				require.True(t, slices.ContainsFunc(got, func(bh *IATBatchHeader) bool {
+					return bh.EffectiveEntryDate == want.EffectiveEntryDate &&
+						bh.ForeignExchangeReferenceIndicator == want.ForeignExchangeReferenceIndicator &&
+						bh.ForeignExchangeReference == want.ForeignExchangeReference
+				}))
+			}
+			require.NoError(t, out[0].Validate())
 		})
 	}
 }

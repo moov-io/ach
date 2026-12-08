@@ -291,7 +291,7 @@ func (r *Reader) Read() (File, error) {
 		// Make sure we're required to report a missing FileControl record
 		if r.File.validateOpts == nil || !r.File.validateOpts.AllowMissingFileControl {
 			emptyFileControl := ADVFileControl{
-				LineNumber: r.File.Control.LineNumber,
+				LineNumber: r.File.ADVControl.LineNumber,
 			}
 			if r.File.ADVControl == emptyFileControl {
 				// There must be at least one File Control
@@ -415,7 +415,7 @@ func (r *Reader) parseLine() error {
 		return nil
 	}
 	// Reject everything after a FileControl is found
-	if r.File.Control.LineNumber > 0 {
+	if r.File.Control.LineNumber > 0 || r.File.ADVControl.LineNumber > 0 {
 		return r.parseError(ErrExtraRecordsAfterFileControl)
 	}
 

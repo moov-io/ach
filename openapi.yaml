@@ -54,6 +54,84 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Files'
+  /files/create:
+    post:
+      tags: ['ACH Files']
+      summary: Create File
+      description: |
+        Create a new File object from either the plaintext or JSON representation. The service picks a random File ID, unless the JSON body has an `id`.
+        This endpoint is the same as POST /files/{fileID} with a fileID of `create`.
+        The service stores a File that fails validation, and the 400 response has the File ID so the File can be fixed with other calls.
+        If a File with the same ID exists, the service does not store the new File and the 400 response has the `error` `already exists`. The ID in that response is the ID of the File that exists.
+      operationId: createFileWithGeneratedID
+      parameters:
+        - $ref: "#/components/parameters/X-Request-ID"
+        - $ref: "#/components/parameters/SkipAll"
+        - $ref: "#/components/parameters/AllowEmptyIndividualName"
+        - $ref: "#/components/parameters/AllowInvalidAmounts"
+        - $ref: "#/components/parameters/AllowInvalidCheckDigit"
+        - $ref: "#/components/parameters/AllowMissingFileControl"
+        - $ref: "#/components/parameters/AllowMissingFileHeader"
+        - $ref: "#/components/parameters/AllowSpecialCharacters"
+        - $ref: "#/components/parameters/AllowUnorderedBatchNumbers"
+        - $ref: "#/components/parameters/AllowZeroBatches"
+        - $ref: "#/components/parameters/BypassBatchValidation"
+        - $ref: "#/components/parameters/BypassCompanyIdentificationMatch"
+        - $ref: "#/components/parameters/BypassDestination"
+        - $ref: "#/components/parameters/BypassDestinationValidation"
+        - $ref: "#/components/parameters/BypassOrigin"
+        - $ref: "#/components/parameters/BypassOriginValidation"
+        - $ref: "#/components/parameters/CustomReturnCodes"
+        - $ref: "#/components/parameters/CustomTraceNumbers"
+        - $ref: "#/components/parameters/PreserveBatchNumbers"
+        - $ref: "#/components/parameters/PreserveSpaces"
+        - $ref: "#/components/parameters/RequireABAOrigin"
+        - $ref: "#/components/parameters/SkipBatchHeaderCompanyValidation"
+        - $ref: "#/components/parameters/SkipFileCreationValidation"
+        - $ref: "#/components/parameters/UnequalAddendaCounts"
+        - $ref: "#/components/parameters/UnequalServiceClassCode"
+        - $ref: "#/components/parameters/UnorderedBatchNumbers"
+      requestBody:
+        description: Content of the ACH file (in json or raw text)
+        required: true
+        content:
+          text/plain:
+            schema:
+              description: A plaintext ACH file
+              type: string
+              example: |
+               101 23138010401210428821906240000A094101Federal Reserve Bank   My Bank Name
+               5225Name on Account                     121042882 PPDREG.SALARY      190625   1121042880000001
+               62723138010412345678         0100000000               Receiver Account Name   0121042880000001
+               82250000010023138010000100000000000000000000121042882                          121042880000001
+               9000001000001000000010023138010000100000000000000000000
+               9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
+               9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
+               9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
+               9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
+               9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFile'
+      responses:
+        '200':
+          description: A JSON object containing a new File
+          headers:
+            Location:
+              description: The location of the new resource
+              schema:
+                type: string
+                format: uri
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateFileResponse'
+        '400':
+          description: "The File is not valid, or a File with the same ID exists. See error in response body"
+          content:
+            application/json:
+              schema:
+                $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
   /files/{fileID}:
     post:
       tags: ['ACH Files']
@@ -443,6 +521,45 @@ paths:
                 $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
         '400':
           description: Validation failed. Check response for errors
+  /files/{fileID}/balance:
+    post:
+      tags: ['ACH Files']
+      summary: Balance File
+      description: |
+        Add an offset record to each Batch of a File. The service stores the balanced File as a new File and returns its ID.
+        The original File does not change.
+      operationId: balanceFile
+      parameters:
+        - $ref: "#/components/parameters/X-Request-ID"
+        - name: fileID
+          in: path
+          description: File ID
+          required: true
+          schema:
+            type: string
+            example: "3f2d23ee214"
+      requestBody:
+        description: The offset account to use. `routingNumber`, `accountNumber` and `accountType` are required.
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BalanceFileRequest'
+      responses:
+        '200':
+          description: The ID of the new balanced File
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BalanceFileResponse'
+        '400':
+          description: The body is not valid JSON, a required offset field is missing, or `accountType` is not `checking` or `savings`. See error in response body
+          content:
+            application/json:
+              schema:
+                $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
+        '404':
+          description: A resource with the specified ID was not found
   /files/{fileID}/segment:
     post:
       tags: ['ACH Files']
@@ -711,8 +828,10 @@ paths:
           schema:
             type: string
       requestBody:
-        description: ACH file (in Nacha or JSON formatting) along with optional segment configuration
-        required: false
+        description: |
+          ACH file in Nacha format, or a JSON object with the ACH file in the `file` field and optional `opts` and `validateOpts` fields.
+          The request needs a file. A missing or empty body, or a JSON object without a `file` field, returns a 400 response.
+        required: true
         content:
           text/plain:
             schema:
@@ -740,13 +859,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/SegmentedFiles'
         '400':
-          description: See error in response body
+          description: The request has no file, or the body cannot be read as an ACH file. See error in response body
           content:
             application/json:
               schema:
                 $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
-        '404':
-          description: A resource with the specified ID was not found
   /merge:
     post:
       tags: ['ACH Files']
@@ -775,7 +892,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/MergeFilesResponse'
         '400':
-          description: See error in response body
+          description: The body is empty or is not valid JSON, or a `files` entry is null. See error in response body
           content:
             application/json:
               schema:
@@ -1026,6 +1143,41 @@ components:
           nullable: true
           deprecated: true
           description: The same value as `error`. Use `error`.
+    BalanceFileRequest:
+      properties:
+        routingNumber:
+          type: string
+          description: ABA routing number
+          example: "987654320"
+        accountNumber:
+          type: string
+          description: Account number used to offset records
+          example: "216112"
+        accountType:
+          type: string
+          description: Account type used in offset record. Supported values are checking and savings.
+          example: checking
+          enum:
+            - checking
+            - savings
+        description:
+          type: string
+          description: Optional memo for Offset EntryDetail record
+          example: OFFSET
+      required:
+        - routingNumber
+        - accountNumber
+        - accountType
+    BalanceFileResponse:
+      properties:
+        id:
+          type: string
+          description: ID of the new balanced File
+          example: "1e522dc8"
+        error:
+          type: string
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the File was balanced.
     ReverseFileRequest:
       properties:
         effectiveEntryDate:
@@ -3054,6 +3206,8 @@ components:
           $ref: '#/components/schemas/SegmentFileConfiguration'
         validateOpts:
           $ref: '#/components/schemas/ValidateOpts'
+      required:
+        - file
     MergeConditions:
       properties:
         maxLines:

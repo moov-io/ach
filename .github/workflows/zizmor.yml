@@ -16,4 +16,4 @@ jobs:
       security-events: write
       contents: read
       actions: read
-    uses: moov-io/.github/.github/workflows/zizmor.yml@768836368a4ebdf0959c6497d41433e7193103cc
+    uses: moov-io/.github/.github/workflows/zizmor.yml@5cbd9e8089f848f2438b6a81a07d65748f563ffe

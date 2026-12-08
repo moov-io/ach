@@ -177,6 +177,21 @@ func (batch *Batch) UnmarshalJSON(p []byte) error {
 	if !jsonObjectHasKey(p, "advBatchControl") && (batch.Header == nil || batch.Header.StandardEntryClassCode != ADV) {
 		batch.ADVControl = nil
 	}
+	// NewBatchHeader defaults OriginatorStatusCode to 1, but ADV batches
+	// require 0, so use that when the payload leaves it out.
+	if batch.Header != nil && batch.Header.StandardEntryClassCode == ADV {
+		var raw struct {
+			Header struct {
+				OriginatorStatusCode *int `json:"originatorStatusCode"`
+			} `json:"batchHeader"`
+		}
+		if err := json.Unmarshal(p, &raw); err != nil {
+			return err
+		}
+		if raw.Header.OriginatorStatusCode == nil {
+			batch.Header.OriginatorStatusCode = 0
+		}
+	}
 	return nil
 }
 
