@@ -1175,19 +1175,9 @@ func (f *File) validateBatches(opts *ValidateOpts) error {
 	if opts.BypassBatchValidation {
 		return nil
 	}
-	if f.IsADV() {
-		for _, b := range f.Batches {
-			for _, ed := range b.GetADVEntries() {
-				if err := ed.Validate(); err != nil {
-					return err
-				}
-			}
-		}
-	} else {
-		for _, b := range f.Batches {
-			if err := b.Validate(); err != nil {
-				return err
-			}
+	for _, b := range f.Batches {
+		if err := b.Validate(); err != nil {
+			return err
 		}
 	}
 	for i := range f.IATBatches {

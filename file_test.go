@@ -3443,3 +3443,25 @@ func removeJSONCategoryValue(v any) {
 		}
 	}
 }
+
+func TestFileADV_ValidateBatches(t *testing.T) {
+	file := mockFileADV(t)
+	require.NoError(t, file.Validate())
+
+	file.Batches[0].GetHeader().OriginatorStatusCode = 1
+	require.ErrorContains(t, file.Validate(), "OriginatorStatusCode")
+	require.ErrorContains(t, NewWriter(io.Discard).Write(file), "OriginatorStatusCode")
+
+	require.NoError(t, file.ValidateWith(&ValidateOpts{BypassBatchValidation: true}))
+}
+
+func TestFileFromJSON_ADVOriginatorStatusCode(t *testing.T) {
+	// adv-valid.json leaves originatorStatusCode out
+	bs, err := os.ReadFile(filepath.Join("test", "testdata", "adv-valid.json"))
+	require.NoError(t, err)
+
+	file, err := FileFromJSON(bs)
+	require.NoError(t, err)
+	require.Equal(t, 0, file.Batches[0].GetHeader().OriginatorStatusCode)
+	require.NoError(t, file.Validate())
+}
