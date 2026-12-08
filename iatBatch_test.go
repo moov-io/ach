@@ -1266,6 +1266,42 @@ func BenchmarkIATBatchValidate(b *testing.B) {
 
 }
 
+func TestIATBatch__ValidTranCodeForServiceClassCode(t *testing.T) {
+	cases := []struct {
+		serviceClassCode int
+		transactionCode  int
+		valid            bool
+	}{
+		{CreditsOnly, CheckingCredit, true},
+		{CreditsOnly, CheckingDebit, false},
+		{DebitsOnly, CheckingDebit, true},
+		{DebitsOnly, CheckingCredit, false},
+		{MixedDebitsAndCredits, CheckingCredit, true},
+		{MixedDebitsAndCredits, CheckingDebit, true},
+	}
+	for _, tc := range cases {
+		batch := mockIATBatch(t)
+		batch.GetHeader().ServiceClassCode = tc.serviceClassCode
+		batch.GetEntries()[0].TransactionCode = tc.transactionCode
+
+		err := batch.Create()
+		if tc.valid {
+			require.NoError(t, err, "service class %d, transaction code %d", tc.serviceClassCode, tc.transactionCode)
+		} else {
+			require.True(t, base.Match(err, NewErrBatchServiceClassTranCode(tc.serviceClassCode, tc.transactionCode)), "%v", err)
+		}
+	}
+
+	t.Run("custom transaction codes", func(t *testing.T) {
+		batch := mockIATBatch(t)
+		batch.GetEntries()[0].TransactionCode = CheckingDebit
+		batch.GetEntries()[0].SetValidation(&ValidateOpts{
+			CheckTransactionCode: func(code int) error { return nil },
+		})
+		require.NoError(t, batch.Create())
+	})
+}
+
 // testIATBatchEntryAddendum validates IATBatch EntryAddendum error
 func testIATBatchEntryAddendum(t testing.TB) {
 	file := NewFile().SetHeader(mockFileHeader())

@@ -653,6 +653,9 @@ func (iatBatch *IATBatch) Validate() error {
 		if iatBatch.Header.ServiceClassCode == AutomatedAccountingAdvices {
 			return iatBatch.Error("ServiceClassCode", ErrBatchServiceClassCode, iatBatch.Header.ServiceClassCode)
 		}
+		if err := iatBatch.validTranCodeForServiceClassCode(entry); err != nil {
+			return err
+		}
 		if entry.isCorrection() || entry.Category == CategoryNOC {
 			if iatBatch.GetHeader().IATIndicator != IATCOR {
 				return iatBatch.Error("IATIndicator", NewErrBatchIATNOC(iatBatch.GetHeader().IATIndicator, IATCOR))
@@ -672,6 +675,27 @@ func (iatBatch *IATBatch) Validate() error {
 			}
 		}
 
+	}
+	return nil
+}
+
+// validTranCodeForServiceClassCode returns an error for a debit in a credits only (220) batch
+// or a credit in a debits only (225) batch, as Batch.ValidTranCodeForServiceClassCode does.
+func (iatBatch *IATBatch) validTranCodeForServiceClassCode(entry *IATEntryDetail) error {
+	if entry.validateOpts != nil && entry.validateOpts.CheckTransactionCode != nil {
+		// We're unable to validate the ServiceClassCode with custom TransactionCode validation.
+		return nil
+	}
+
+	switch iatBatch.Header.ServiceClassCode {
+	case CreditsOnly:
+		if creditOrDebit(entry.TransactionCode) != "C" {
+			return iatBatch.Error("TransactionCode", NewErrBatchServiceClassTranCode(iatBatch.Header.ServiceClassCode, entry.TransactionCode))
+		}
+	case DebitsOnly:
+		if creditOrDebit(entry.TransactionCode) != "D" {
+			return iatBatch.Error("TransactionCode", NewErrBatchServiceClassTranCode(iatBatch.Header.ServiceClassCode, entry.TransactionCode))
+		}
 	}
 	return nil
 }
