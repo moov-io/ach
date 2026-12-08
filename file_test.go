@@ -3719,6 +3719,19 @@ type segmentUnexportedWrappedBatcher struct {
 	inner Batcher
 }
 
+// segmentValueWrappedBatcher is a Batcher that is a struct value, not a pointer.
+// It embeds a pointer to a SEC batch and has a time.Time field.
+type segmentValueWrappedBatcher struct {
+	*BatchPPD
+	created time.Time
+}
+
+// segmentInterfaceValueWrappedBatcher wraps a Batcher interface that holds a
+// struct value.
+type segmentInterfaceValueWrappedBatcher struct {
+	Batcher
+}
+
 // TestFile__SegmentFilePreservesWrappedSource checks that SegmentFile does not
 // change the source file when a credits-only or debits-only batch is a wrapper
 // around another Batcher, and that the output keeps the wrapper type.
@@ -3747,6 +3760,12 @@ func TestFile__SegmentFilePreservesWrappedSource(t *testing.T) {
 		"unexported field": func(b Batcher) Batcher {
 			return &segmentUnexportedWrappedBatcher{BatchPPD: b.(*BatchPPD), inner: b}
 		},
+		"struct value": func(b Batcher) Batcher {
+			return segmentValueWrappedBatcher{BatchPPD: b.(*BatchPPD), created: time.Now()}
+		},
+		"interface with struct value": func(b Batcher) Batcher {
+			return &segmentInterfaceValueWrappedBatcher{segmentValueWrappedBatcher{BatchPPD: b.(*BatchPPD), created: time.Now()}}
+		},
 	}
 	for name, wrap := range wrappers {
 		t.Run(name, func(t *testing.T) {
@@ -3767,7 +3786,15 @@ func TestFile__SegmentFilePreservesWrappedSource(t *testing.T) {
 
 			require.Len(t, credits.Batches, 1)
 			require.Len(t, debits.Batches, 1)
-			require.IsType(t, file.Batches[1], credits.Batches[0])
+			source := file.Batches[1]
+			output := credits.Batches[0]
+			require.IsType(t, source, output)
+			require.NotSame(t, source.GetHeader(), output.GetHeader())
+			require.NotSame(t, source.GetControl(), output.GetControl())
+			require.Len(t, output.GetEntries(), 1)
+			require.NotSame(t, source.GetEntries()[0], output.GetEntries()[0])
+			require.Len(t, output.GetEntries()[0].Addenda05, 1)
+			require.NotSame(t, source.GetEntries()[0].Addenda05[0], output.GetEntries()[0].Addenda05[0])
 		})
 	}
 }

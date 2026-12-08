@@ -1626,20 +1626,28 @@ func (f *File) segmentFileIATBatches(creditFile, debitFile *File) {
 // that File.Create on the segmented file, which numbers batches and annotates line
 // numbers, does not change the source file. This also applies to a batch type that
 // wraps another Batcher.
+//
+// The copy shares the other values that the batch or a wrapper refers to, for
+// example ValidateOpts or values of the wrapper type. File.Create does not change
+// these values.
 func cloneSegmentBatch(batch Batcher) Batcher {
 	if isNilSegmentValue(reflect.ValueOf(batch)) {
 		return batch
 	}
-	cloned, ok := cloneSegmentValue(reflect.ValueOf(batch), make(map[segmentCloneKey]reflect.Value)).Interface().(Batcher)
+	cloned, ok := isolateSegmentValue(reflect.ValueOf(batch), make(map[segmentCloneKey]reflect.Value)).Interface().(Batcher)
 	if !ok {
 		return batch
 	}
 	return cloned
 }
 
+// segmentCloneKey identifies a copied pointer or slice. length is the length of a
+// slice, so that two slices with the same start and different lengths get
+// different copies.
 type segmentCloneKey struct {
-	typ reflect.Type
-	ptr uintptr
+	typ    reflect.Type
+	ptr    uintptr
+	length int
 }
 
 func isNilSegmentValue(v reflect.Value) bool {
@@ -1652,7 +1660,8 @@ func isNilSegmentValue(v reflect.Value) bool {
 }
 
 // segmentWritable returns a value for v that reflection can read and set, also
-// when v is, or is inside, an unexported field.
+// when v is, or is inside, an unexported field. A value that is not addressable
+// is returned unchanged.
 func segmentWritable(v reflect.Value) reflect.Value {
 	if !v.CanAddr() || (v.CanInterface() && v.CanSet()) {
 		return v
@@ -1660,67 +1669,118 @@ func segmentWritable(v reflect.Value) reflect.Value {
 	return reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem()
 }
 
-// cloneSegmentValue returns a deep copy of v: each pointer, slice, array and
-// interface gets new storage. seen maps each copied pointer and slice to its
-// copy, so that shared values stay shared in the copy and cycles do not repeat.
-// Batch types have no map fields, so maps are copied by reference.
-func cloneSegmentValue(v reflect.Value, seen map[segmentCloneKey]reflect.Value) reflect.Value {
+var segmentBatcherType = reflect.TypeOf((*Batcher)(nil)).Elem()
+
+// segmentRecordTypes are the record types that File.Create and batch.Create can
+// change in a segmented file: batch headers, batch controls, entries and addenda.
+var segmentRecordTypes = map[reflect.Type]bool{
+	reflect.TypeOf(BatchHeader{}):         true,
+	reflect.TypeOf(BatchControl{}):        true,
+	reflect.TypeOf(ADVBatchControl{}):     true,
+	reflect.TypeOf(EntryDetail{}):         true,
+	reflect.TypeOf(ADVEntryDetail{}):      true,
+	reflect.TypeOf(Addenda02{}):           true,
+	reflect.TypeOf(Addenda05{}):           true,
+	reflect.TypeOf(Addenda98{}):           true,
+	reflect.TypeOf(Addenda98Refused{}):    true,
+	reflect.TypeOf(Addenda99{}):           true,
+	reflect.TypeOf(Addenda99Dishonored{}): true,
+	reflect.TypeOf(Addenda99Contested{}):  true,
+}
+
+// segmentKind says how isolateSegmentValue treats a type.
+type segmentKind int
+
+const (
+	segmentKindOther segmentKind = iota
+	segmentKindBatcher
+	segmentKindRecord
+)
+
+func kindOfSegmentType(t reflect.Type) segmentKind {
+	if t.Implements(segmentBatcherType) {
+		return segmentKindBatcher
+	}
+	if t.Kind() == reflect.Pointer {
+		if t.Elem().Implements(segmentBatcherType) {
+			return segmentKindBatcher
+		}
+		if segmentRecordTypes[t.Elem()] {
+			return segmentKindRecord
+		}
+	}
+	return segmentKindOther
+}
+
+// isolateSegmentValue returns a copy of v in which the Batcher containers and the
+// records are new objects. Other pointers, and maps, channels and functions, are
+// shared with v. seen maps each copied pointer and slice to its copy, so that
+// shared values stay shared in the copy and cycles do not repeat.
+func isolateSegmentValue(v reflect.Value, seen map[segmentCloneKey]reflect.Value) reflect.Value {
 	v = segmentWritable(v)
 	switch v.Kind() { //nolint:exhaustive
 	case reflect.Pointer:
-		if v.IsNil() {
+		if v.IsNil() || kindOfSegmentType(v.Type()) == segmentKindOther {
 			return v
 		}
-		key := segmentCloneKey{v.Type(), v.Pointer()}
+		key := segmentCloneKey{v.Type(), v.Pointer(), 0}
 		if cp, ok := seen[key]; ok {
 			return cp
 		}
 		cp := reflect.New(v.Type().Elem())
 		seen[key] = cp
-		segmentWritable(cp.Elem()).Set(cloneSegmentValue(v.Elem(), seen))
+		cp.Elem().Set(isolateSegmentValue(v.Elem(), seen))
 		return cp
 	case reflect.Interface:
 		if v.IsNil() {
 			return v
 		}
-		cp := reflect.New(v.Type()).Elem()
-		segmentWritable(cp).Set(cloneSegmentValue(v.Elem(), seen))
-		return cp
-	case reflect.Slice:
-		if v.IsNil() {
+		elem := segmentWritable(v).Elem()
+		if kindOfSegmentType(elem.Type()) == segmentKindOther {
 			return v
 		}
-		key := segmentCloneKey{v.Type(), v.Pointer()}
+		cp := reflect.New(v.Type()).Elem()
+		segmentWritable(cp).Set(isolateSegmentValue(elem, seen))
+		return cp
+	case reflect.Slice:
+		if v.IsNil() || kindOfSegmentType(v.Type().Elem()) == segmentKindOther {
+			return v
+		}
+		key := segmentCloneKey{v.Type(), v.Pointer(), v.Len()}
 		if cp, ok := seen[key]; ok {
 			return cp
 		}
 		cp := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
 		seen[key] = cp
 		for i := 0; i < v.Len(); i++ {
-			segmentWritable(cp.Index(i)).Set(cloneSegmentValue(v.Index(i), seen))
+			cp.Index(i).Set(isolateSegmentValue(v.Index(i), seen))
 		}
 		return cp
 	case reflect.Array:
+		if kindOfSegmentType(v.Type().Elem()) == segmentKindOther {
+			return v
+		}
 		cp := reflect.New(v.Type()).Elem()
 		for i := 0; i < v.Len(); i++ {
-			segmentWritable(cp.Index(i)).Set(cloneSegmentValue(v.Index(i), seen))
+			cp.Index(i).Set(isolateSegmentValue(v.Index(i), seen))
 		}
 		return cp
 	case reflect.Struct:
+		// Copy the whole struct into new, addressable storage. The fields of the
+		// copy can then be read and set, also when v is not addressable.
 		cp := reflect.New(v.Type()).Elem()
-		segmentWritable(cp).Set(v)
-		for i := 0; i < v.NumField(); i++ {
+		cp.Set(v)
+		for i := 0; i < cp.NumField(); i++ {
 			f := segmentWritable(cp.Field(i))
 			switch f.Kind() { //nolint:exhaustive
 			case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Array, reflect.Struct:
-				f.Set(cloneSegmentValue(v.Field(i), seen))
+				f.Set(isolateSegmentValue(f, seen))
 			default:
-				// Scalar values, functions and maps need no copy.
+				// Scalar values, functions and maps are shared.
 			}
 		}
 		return cp
 	default:
-		// Scalar values, functions and maps have no nested pointers that need a copy.
 		return v
 	}
 }
@@ -1808,40 +1868,59 @@ func cloneSegmentADVEntryDetail(entry *ADVEntryDetail) *ADVEntryDetail {
 	return cp
 }
 
-// segmentBatchCore returns the Batch that a Batcher stores, or nil. It finds the
+// segmentBatchCore returns the Batch that a Batcher uses, or nil. It finds the
 // Batch also when the Batcher is a wrapper with an embedded or unexported field.
+// If the Batcher stores more than one Batch, it returns the Batch whose header
+// is the header that the Batcher returns.
 func segmentBatchCore(batch Batcher) *Batch {
-	return findSegmentBatchCore(reflect.ValueOf(batch), 0)
+	if isNilSegmentValue(reflect.ValueOf(batch)) {
+		return nil
+	}
+	var cores []*Batch
+	collectSegmentBatchCores(reflect.ValueOf(batch), 0, &cores)
+	header := batch.GetHeader()
+	for _, core := range cores {
+		if core.Header == header {
+			return core
+		}
+	}
+	if len(cores) > 0 {
+		return cores[0]
+	}
+	return nil
 }
 
-func findSegmentBatchCore(v reflect.Value, depth int) *Batch {
+func collectSegmentBatchCores(v reflect.Value, depth int, cores *[]*Batch) {
 	if depth > 16 || isNilSegmentValue(v) {
-		return nil
+		return
 	}
 	v = segmentWritable(v)
 	switch v.Kind() { //nolint:exhaustive
 	case reflect.Pointer:
 		if v.Type() == reflect.TypeOf((*Batch)(nil)) {
-			core, _ := v.Interface().(*Batch)
-			return core
+			if core, ok := v.Interface().(*Batch); ok {
+				*cores = append(*cores, core)
+			}
+			return
 		}
-		return findSegmentBatchCore(v.Elem(), depth+1)
+		collectSegmentBatchCores(v.Elem(), depth+1, cores)
 	case reflect.Interface:
-		return findSegmentBatchCore(v.Elem(), depth+1)
+		collectSegmentBatchCores(v.Elem(), depth+1, cores)
 	case reflect.Struct:
-		if v.Type() == reflect.TypeOf(Batch{}) && v.CanAddr() {
-			core, _ := segmentWritable(v).Addr().Interface().(*Batch)
-			return core
+		if v.Type() == reflect.TypeOf(Batch{}) {
+			if v.CanAddr() {
+				if core, ok := segmentWritable(v).Addr().Interface().(*Batch); ok {
+					*cores = append(*cores, core)
+				}
+			}
+			return
 		}
 		for i := 0; i < v.NumField(); i++ {
-			if core := findSegmentBatchCore(v.Field(i), depth+1); core != nil {
-				return core
-			}
+			collectSegmentBatchCores(v.Field(i), depth+1, cores)
 		}
 	default:
 		// Other kinds do not contain a Batch.
 	}
-	return nil
 }
 
 // createSegmentFileBatchHeader adds BatchHeader data for a debit/credit Segment File
