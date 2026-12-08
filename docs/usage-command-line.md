@@ -149,7 +149,7 @@ $ achcli -validate-totals -reformat=json first.ach
 
 ## Fix a file
 
-The `-fix` flag changes a file. The `-update-eed` flag sets a new `EffectiveEntryDate` in each batch header. Use the Nacha date format `YYMMDD`. The command does not check the value. A Nacha file has 6 characters for the date, so the command cuts a longer value to 6 characters. The command writes the changed file next to the input file and prints its path.
+The `-fix` flag changes a file. The `-update-eed` flag sets a new `EffectiveEntryDate` in each batch header. It does not change the header of an IAT batch. Use the Nacha date format `YYMMDD`. The command does not check the value. A Nacha file has 6 characters for the date, so the command cuts a longer value to 6 characters. The command writes the changed file next to the input file and prints its path.
 
 ```
 $ achcli -fix -update-eed=261215 input.ach

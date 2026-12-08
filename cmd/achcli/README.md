@@ -126,7 +126,7 @@ Use `-fix` to modify ACH files. Currently supports updating the Effective Entry 
 achcli -fix -update-eed=260102 input.ach
 ```
 
-The value uses the Nacha date format `YYMMDD`. The command does not check the value. A Nacha file has 6 characters for the date, so the command cuts a longer value to 6 characters. It creates a fixed file and outputs its path.
+It does not change the header of an IAT batch. The value uses the Nacha date format `YYMMDD`. The command does not check the value. A Nacha file has 6 characters for the date, so the command cuts a longer value to 6 characters. It creates a fixed file and outputs its path.
 
 ## Examples
 

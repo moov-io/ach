@@ -30,7 +30,7 @@ When `ACH_FILE_TTL` is set, the server checks the stored files every minute. It 
 The TTL must be a positive Go duration, such as `240m` or `24h`. Go does not accept `1d`. The server ignores a value that is not valid, without a log message. A value that is invalid, zero or negative turns the cleanup off.
 
 - The server uses the date in the file header. It does not use the time that the file was stored.
-- The check compares dates only, in the local time zone of the server. A file with a `FileCreationDate` of today stays, even when the TTL is a few seconds.
+- The check compares dates only, in the local time zone of the server. A file with a `FileCreationDate` of today stays, even when the TTL is a few seconds, if the cutoff date is in the 2000s. A very long TTL, such as `262800h`, can move the cutoff to the previous century, and then the text comparison can remove a file that is dated today.
 - A file with an empty `FileCreationDate` is removed at the next check.
 - The cutoff is the local date after the server subtracts the TTL from the current time. For example, with a TTL of `24h` the server removes files that have a `FileCreationDate` before the local date of 24 hours ago. A daylight saving time change can move this date.
 

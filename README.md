@@ -96,7 +96,7 @@ curl -X POST --data-binary "@./ppd-debit.ach" http://localhost:8080/files/create
 {"id":"<YOUR-UNIQUE-FILE-ID>","file":{"id":"<YOUR-UNIQUE-FILE-ID>","fileHeader":{"id":"","immediateDestination":"231380104","immediateOrigin":"121042882", ...}, ...},"error":null}
 ```
 
-The response has the `id` and the `file` as JSON. If the file fails validation, the response has the `error`, and most validation errors return status `400`. The server still stores the file when its `id` is new. If the `id` already exists, the server keeps the earlier file and does not store the new one. See the [API reference](https://moov-io.github.io/ach/api/#post-/files/-fileID-).
+The response has the `id` and the `file` as JSON. If the file fails validation, the response has the `error`, and most validation errors return status `400`. A body with no file header or no file control record, such as an empty body, returns status `500`. The server still stores the file when its `id` is new. If the `id` already exists, the server keeps the earlier file and does not store the new one. See the [API reference](https://moov-io.github.io/ach/api/#post-/files/-fileID-).
 
 Read the ACH file (in JSON form):
 ```
@@ -268,7 +268,7 @@ You should get this response:
 
 The package [`github.com/moov-io/ach/server`](https://pkg.go.dev/github.com/moov-io/ach/server) offers an HTTP and JSON API for creating and editing files. If you're using Go the `ach.File` type can be used, otherwise you can send properly formatted JSON. We have an [example JSON file](test/testdata/ppd-valid.json), but each SEC type will generate different JSON.
 
-Use `POST /files/create` to create a file. The server makes a random ID only when the request body does not have an ID. A nonempty `id` in the body is kept. Use `POST /files/{fileID}` to create a file with your own ID. The endpoint `POST /files/{fileID}/new` does the same as `POST /files/{fileID}`. It exists because some generated clients need an endpoint that accepts a string body.
+Use `POST /files/create` to create a file. The server makes a random ID only when the request body does not have an ID. A nonempty `id` in the body is kept when the server can read the body. If the server cannot read the body, it stores an empty file with a random ID and returns the parse error. Use `POST /files/{fileID}` to create a file with your own ID. The path value `create` is reserved: `POST /files/create` and `POST /files/create/new` do not use it as the ID of the file. The endpoint `POST /files/{fileID}/new` does the same as `POST /files/{fileID}`. It exists because some generated clients need an endpoint that accepts a string body.
 
 Examples: [Go](examples/http/main.go) | [Ruby](https://github.com/moov-io/ruby-ach-demo)
 
@@ -295,7 +295,7 @@ When `ACH_FILE_TTL` is set, the server checks the stored files every minute. It 
 The TTL must be a positive Go duration, such as `240m` or `24h`. Go does not accept `1d`. The server ignores a value that is not valid, without a log message. A value that is invalid, zero or negative turns the cleanup off.
 
 - The server uses the date in the file header. It does not use the time that the file was stored.
-- The check compares dates only, in the local time zone of the server. A file with a `FileCreationDate` of today stays, even when the TTL is a few seconds.
+- The check compares dates only, in the local time zone of the server. A file with a `FileCreationDate` of today stays, even when the TTL is a few seconds, if the cutoff date is in the 2000s. A very long TTL, such as `262800h`, can move the cutoff to the previous century, and then the text comparison can remove a file that is dated today.
 - A file with an empty `FileCreationDate` is removed at the next check.
 - The cutoff is the local date after the server subtracts the TTL from the current time. For example, with a TTL of `24h` the server removes files that have a `FileCreationDate` before the local date of 24 hours ago. A daylight saving time change can move this date.
 

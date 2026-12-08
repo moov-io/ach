@@ -34,7 +34,7 @@ In Ruby we have an example of [creating an ACH file from JSON](https://github.co
 
 We have [example ACH files](https://github.com/moov-io/ach/blob/master/test/testdata/ppd-valid.json) in JSON.
 
-Use `POST /files/create` to create a file. The server makes a random ID only when the request body does not have an ID. A nonempty `id` in the body is kept. Use `POST /files/{fileID}` to create a file with your own ID. The endpoint `POST /files/{fileID}/new` does the same as `POST /files/{fileID}`. It exists because some generated clients need an endpoint that accepts a string body.
+Use `POST /files/create` to create a file. The server makes a random ID only when the request body does not have an ID. A nonempty `id` in the body is kept when the server can read the body. If the server cannot read the body, it stores an empty file with a random ID and returns the parse error. Use `POST /files/{fileID}` to create a file with your own ID. The path value `create` is reserved: `POST /files/create` and `POST /files/create/new` do not use it as the ID of the file. The endpoint `POST /files/{fileID}/new` does the same as `POST /files/{fileID}`. It exists because some generated clients need an endpoint that accepts a string body.
 
 Note: The server does not use the `Content-Type` header to pick the format. It reads the body as JSON if the body is valid JSON. If not, it reads the body as a Nacha formatted file. We recommend that you set `Content-Type: application/json` for JSON files.
 
