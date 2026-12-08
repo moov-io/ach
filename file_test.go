@@ -3706,3 +3706,68 @@ func TestFile__SegmentFilePreservesMixedAndADVSource(t *testing.T) {
 		})
 	}
 }
+
+// segmentWrappedBatcher wraps a Batcher by embedding the Batcher interface.
+type segmentWrappedBatcher struct {
+	Batcher
+}
+
+// segmentUnexportedWrappedBatcher wraps a Batcher in an unexported field, and
+// gets the Batcher methods from an embedded pointer to the SEC batch type.
+type segmentUnexportedWrappedBatcher struct {
+	*BatchPPD
+	inner Batcher
+}
+
+// TestFile__SegmentFilePreservesWrappedSource checks that SegmentFile does not
+// change the source file when a credits-only or debits-only batch is a wrapper
+// around another Batcher, and that the output keeps the wrapper type.
+func TestFile__SegmentFilePreservesWrappedSource(t *testing.T) {
+	debitHeader := mockBatchPPDHeader2()
+	debitHeader.ServiceClassCode = DebitsOnly
+	debitBatch := NewBatchPPD(debitHeader)
+	debitEntry := mockPPDEntryDetail2()
+	debitEntry.TransactionCode = CheckingDebit
+	debitBatch.AddEntry(debitEntry)
+	require.NoError(t, debitBatch.Create())
+
+	creditHeader := mockBatchPPDHeader2()
+	creditHeader.ServiceClassCode = CreditsOnly
+	creditBatch := NewBatchPPD(creditHeader)
+	creditEntry := mockPPDEntryDetail2()
+	creditEntry.Addenda05 = []*Addenda05{mockAddenda05()}
+	creditEntry.AddendaRecordIndicator = 1
+	creditBatch.AddEntry(creditEntry)
+	require.NoError(t, creditBatch.Create())
+
+	wrappers := map[string]func(Batcher) Batcher{
+		"embedded interface": func(b Batcher) Batcher {
+			return &segmentWrappedBatcher{b}
+		},
+		"unexported field": func(b Batcher) Batcher {
+			return &segmentUnexportedWrappedBatcher{BatchPPD: b.(*BatchPPD), inner: b}
+		},
+	}
+	for name, wrap := range wrappers {
+		t.Run(name, func(t *testing.T) {
+			file := NewFile()
+			file.SetHeader(mockFileHeader())
+			file.AddBatch(debitBatch)
+			file.AddBatch(wrap(creditBatch))
+			require.NoError(t, file.Create())
+			require.NoError(t, file.Validate())
+			before := writeSegmentSource(t, file)
+
+			credits, debits, err := file.SegmentFile(NewSegmentFileConfiguration())
+			require.NoError(t, err)
+
+			require.NoError(t, file.Validate())
+			require.Equal(t, 2, file.Batches[1].GetHeader().BatchNumber)
+			require.Equal(t, before, writeSegmentSource(t, file))
+
+			require.Len(t, credits.Batches, 1)
+			require.Len(t, debits.Batches, 1)
+			require.IsType(t, file.Batches[1], credits.Batches[0])
+		})
+	}
+}

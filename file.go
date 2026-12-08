@@ -23,8 +23,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/moov-io/base"
 )
@@ -1619,30 +1621,106 @@ func (f *File) segmentFileIATBatches(creditFile, debitFile *File) {
 }
 
 // cloneSegmentBatch returns a copy of a credits-only or debits-only batch for a
-// segmented file. The copy has its own BatchHeader, BatchControl and entries
-// (including their addenda), so that File.Create on the segmented file, which
-// numbers batches and annotates line numbers, does not change the source file.
+// segmented file. The copy has the same concrete type as the source batch, and it
+// has its own BatchHeader, BatchControl and entries (including their addenda), so
+// that File.Create on the segmented file, which numbers batches and annotates line
+// numbers, does not change the source file. This also applies to a batch type that
+// wraps another Batcher.
 func cloneSegmentBatch(batch Batcher) Batcher {
-	core := segmentBatchCore(batch)
-	if core == nil {
-		// All Batcher types in this package embed Batch, so this is only for other implementations.
+	if isNilSegmentValue(reflect.ValueOf(batch)) {
 		return batch
 	}
-	// ADVEntries and ADVControl are not copied: ADV batches use service class 280
-	// and do not come to this function.
-	// Copy the Batch value so that the copy keeps its validation options, offset and category.
-	cloned := ConvertBatchType(*core)
-	clonedCore := segmentBatchCore(cloned)
-	clonedCore.Header = clonePtr(core.Header)
-	clonedCore.Control = clonePtr(core.Control)
-	if core.Entries != nil {
-		entries := make([]*EntryDetail, len(core.Entries))
-		for i, entry := range core.Entries {
-			entries[i] = cloneSegmentEntryDetail(entry)
-		}
-		clonedCore.Entries = entries
+	cloned, ok := cloneSegmentValue(reflect.ValueOf(batch), make(map[segmentCloneKey]reflect.Value)).Interface().(Batcher)
+	if !ok {
+		return batch
 	}
 	return cloned
+}
+
+type segmentCloneKey struct {
+	typ reflect.Type
+	ptr uintptr
+}
+
+func isNilSegmentValue(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	case reflect.Invalid:
+		return true
+	}
+	return false
+}
+
+// segmentWritable returns a value for v that reflection can read and set, also
+// when v is, or is inside, an unexported field.
+func segmentWritable(v reflect.Value) reflect.Value {
+	if !v.CanAddr() || (v.CanInterface() && v.CanSet()) {
+		return v
+	}
+	return reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem()
+}
+
+// cloneSegmentValue returns a deep copy of v: each pointer, slice, array and
+// interface gets new storage. seen maps each copied pointer and slice to its
+// copy, so that shared values stay shared in the copy and cycles do not repeat.
+// Batch types have no map fields, so maps are copied by reference.
+func cloneSegmentValue(v reflect.Value, seen map[segmentCloneKey]reflect.Value) reflect.Value {
+	v = segmentWritable(v)
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.IsNil() {
+			return v
+		}
+		key := segmentCloneKey{v.Type(), v.Pointer()}
+		if cp, ok := seen[key]; ok {
+			return cp
+		}
+		cp := reflect.New(v.Type().Elem())
+		seen[key] = cp
+		segmentWritable(cp.Elem()).Set(cloneSegmentValue(v.Elem(), seen))
+		return cp
+	case reflect.Interface:
+		if v.IsNil() {
+			return v
+		}
+		cp := reflect.New(v.Type()).Elem()
+		segmentWritable(cp).Set(cloneSegmentValue(v.Elem(), seen))
+		return cp
+	case reflect.Slice:
+		if v.IsNil() {
+			return v
+		}
+		key := segmentCloneKey{v.Type(), v.Pointer()}
+		if cp, ok := seen[key]; ok {
+			return cp
+		}
+		cp := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		seen[key] = cp
+		for i := 0; i < v.Len(); i++ {
+			segmentWritable(cp.Index(i)).Set(cloneSegmentValue(v.Index(i), seen))
+		}
+		return cp
+	case reflect.Array:
+		cp := reflect.New(v.Type()).Elem()
+		for i := 0; i < v.Len(); i++ {
+			segmentWritable(cp.Index(i)).Set(cloneSegmentValue(v.Index(i), seen))
+		}
+		return cp
+	case reflect.Struct:
+		cp := reflect.New(v.Type()).Elem()
+		segmentWritable(cp).Set(v)
+		for i := 0; i < v.NumField(); i++ {
+			f := segmentWritable(cp.Field(i))
+			switch f.Kind() {
+			case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Array, reflect.Struct:
+				f.Set(cloneSegmentValue(v.Field(i), seen))
+			}
+		}
+		return cp
+	default:
+		return v
+	}
 }
 
 func clonePtr[T any](v *T) *T {
@@ -1728,22 +1806,38 @@ func cloneSegmentADVEntryDetail(entry *ADVEntryDetail) *ADVEntryDetail {
 	return cp
 }
 
-type segmentBatchCoreGetter interface {
-	segmentBatchCore() *Batch
+// segmentBatchCore returns the Batch that a Batcher stores, or nil. It finds the
+// Batch also when the Batcher is a wrapper with an embedded or unexported field.
+func segmentBatchCore(batch Batcher) *Batch {
+	return findSegmentBatchCore(reflect.ValueOf(batch), 0)
 }
 
-// segmentBatchCore returns the Batch embedded in a Batcher. Every Batcher is a
-// pointer to Batch or to a struct that embeds Batch, so the method on *Batch is
-// promoted to all of them.
-func segmentBatchCore(batch Batcher) *Batch {
-	if g, ok := batch.(segmentBatchCoreGetter); ok {
-		return g.segmentBatchCore()
+func findSegmentBatchCore(v reflect.Value, depth int) *Batch {
+	if depth > 16 || isNilSegmentValue(v) {
+		return nil
+	}
+	v = segmentWritable(v)
+	switch v.Kind() {
+	case reflect.Pointer:
+		if v.Type() == reflect.TypeOf((*Batch)(nil)) {
+			core, _ := v.Interface().(*Batch)
+			return core
+		}
+		return findSegmentBatchCore(v.Elem(), depth+1)
+	case reflect.Interface:
+		return findSegmentBatchCore(v.Elem(), depth+1)
+	case reflect.Struct:
+		if v.Type() == reflect.TypeOf(Batch{}) && v.CanAddr() {
+			core, _ := segmentWritable(v).Addr().Interface().(*Batch)
+			return core
+		}
+		for i := 0; i < v.NumField(); i++ {
+			if core := findSegmentBatchCore(v.Field(i), depth+1); core != nil {
+				return core
+			}
+		}
 	}
 	return nil
-}
-
-func (batch *Batch) segmentBatchCore() *Batch {
-	return batch
 }
 
 // createSegmentFileBatchHeader adds BatchHeader data for a debit/credit Segment File
