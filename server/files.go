@@ -77,6 +77,10 @@ func createFileEndpoint(s Service, r Repository, logger log.Logger) endpoint.End
 			return createFileResponse{Err: ErrFoundABug}, ErrFoundABug
 		}
 
+		if req.File == nil {
+			return createFileResponse{Err: ErrMissingFile}, ErrMissingFile
+		}
+
 		// record a metric for files created
 		if req.File != nil && req.File.Header.ImmediateDestination != "" && req.File.Header.ImmediateOrigin != "" {
 			filesCreated.With("destination", req.File.Header.ImmediateDestination, "origin", req.File.Header.ImmediateOrigin).Add(1)
@@ -609,10 +613,15 @@ func decodeBalanceFileRequest(_ context.Context, r *http.Request) (interface{}, 
 
 	var off ach.Offset
 	if err := json.NewDecoder(r.Body).Decode(&off); err != nil {
-		return nil, err
+		return nil, badRequest(fmt.Errorf("balance file: reading offset json: %w", err))
 	}
 	if off.RoutingNumber == "" || off.AccountNumber == "" || string(off.AccountType) == "" {
-		return nil, errors.New("missing some offset json fields")
+		return nil, badRequest(errors.New("missing some offset json fields: routingNumber, accountNumber and accountType are required"))
+	}
+	switch off.AccountType {
+	case ach.OffsetChecking, ach.OffsetSavings:
+	default:
+		return nil, badRequest(errors.New("unknown offset account type: accountType must be checking or savings"))
 	}
 	return balanceFileRequest{
 		fileID:    fileID,
@@ -791,7 +800,13 @@ func decodeSegmentFileRequest(_ context.Context, r *http.Request) (interface{}, 
 
 	bs, err := readBody(r.Body)
 	if err != nil {
-		return nil, err
+		if errors.Is(err, ErrRequestBodyTooLarge) {
+			return nil, err
+		}
+		return nil, badRequest(fmt.Errorf("segment file: %w", err))
+	}
+	if len(bytes.TrimSpace(bs)) == 0 {
+		return nil, badRequest(fmt.Errorf("segment file: %w", ErrMissingFile))
 	}
 
 	if json.Valid(bs) {
@@ -799,33 +814,37 @@ func decodeSegmentFileRequest(_ context.Context, r *http.Request) (interface{}, 
 
 		err := json.NewDecoder(bytes.NewReader(bs)).Decode(&kv)
 		if err != nil {
-			return segmentedFilesResponse{Err: err}, fmt.Errorf("A : %v", err)
+			return nil, badRequest(fmt.Errorf("segment file: reading request json: %w", err))
 		}
 
 		if vv, exists := kv["opts"]; vv != nil && exists {
 			err = json.Unmarshal(vv, &wrapper.Opts)
 			if err != nil {
-				return segmentedFilesResponse{Err: err}, fmt.Errorf("B1 : %v", err)
+				return nil, badRequest(fmt.Errorf("segment file: reading opts: %w", err))
 			}
 		}
 		if vv, exists := kv["validateOpts"]; vv != nil && exists {
 			err = json.Unmarshal(vv, &wrapper.ValidateOpts)
 			if err != nil {
-				return segmentedFilesResponse{Err: err}, fmt.Errorf("B2 : %v", err)
+				return nil, badRequest(fmt.Errorf("segment file: reading validateOpts: %w", err))
 			}
 		}
-		if vv, exists := kv["file"]; exists {
+		if vv, exists := kv["file"]; exists && !isJSONNull(vv) {
 			file, err = ach.FileFromJSONWith(vv, wrapper.ValidateOpts)
 			if err != nil {
-				return segmentedFilesResponse{Err: err}, fmt.Errorf("C : %v", err)
+				return nil, badRequest(fmt.Errorf("segment file: reading file: %w", err))
 			}
 		}
 	} else {
 		ff, err := ach.NewReader(bytes.NewReader(bs)).Read()
 		if err != nil {
-			return segmentedFilesResponse{Err: err}, fmt.Errorf("D : %v", err)
+			return nil, badRequest(fmt.Errorf("segment file: reading file: %w", err))
 		}
 		file = &ff
+	}
+
+	if file == nil {
+		return nil, badRequest(fmt.Errorf("segment file: %w: the json body needs a file field", ErrMissingFile))
 	}
 
 	return segmentFileRequest{
@@ -834,6 +853,11 @@ func decodeSegmentFileRequest(_ context.Context, r *http.Request) (interface{}, 
 		opts:         wrapper.Opts,
 		validateOpts: wrapper.ValidateOpts,
 	}, nil
+}
+
+// isJSONNull returns true when raw is the JSON value null.
+func isJSONNull(raw json.RawMessage) bool {
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
 
 type flattenBatchesRequest struct {
@@ -964,7 +988,7 @@ func decodeMergeFilesRequest(_ context.Context, r *http.Request) (interface{}, e
 	var req mergeFilesRequest
 	err := json.NewDecoder(r.Body).Decode(&req)
 	if err != nil {
-		return nil, fmt.Errorf("decoding merge files json: %w", err)
+		return nil, badRequest(fmt.Errorf("decoding merge files json: %w", err))
 	}
 
 	req.RequestID = cmp.Or(req.RequestID, moovhttp.GetRequestID(r))

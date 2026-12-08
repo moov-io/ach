@@ -335,6 +335,10 @@ func codeFrom(err error) int {
 	if errors.Is(err, ErrRequestBodyTooLarge) {
 		return http.StatusRequestEntityTooLarge
 	}
+	var badReq badRequestError
+	if errors.As(err, &badReq) || errors.Is(err, ErrMissingFile) {
+		return http.StatusBadRequest
+	}
 	if errors.Is(err, ach.ErrReversingIATBatches) || errors.Is(err, ach.ErrReversingADVBatches) {
 		return http.StatusBadRequest
 	}

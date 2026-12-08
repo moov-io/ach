@@ -51,3 +51,16 @@ w.Flush()
 ## HTTP API
 
 Files can be segmented with [an http endpoint](https://moov-io.github.io/ach/api/#post-/segment).
+
+The request body is an ACH file in Nacha format, or a JSON object with the ACH file in the `file` field. The `opts` and `validateOpts` fields are optional.
+
+```
+curl -X POST --data-binary @./test/testdata/ppd-debit.ach http://localhost:8080/segment
+```
+
+A request without a file returns a `400` response. This includes an empty body, and a JSON object that has no `file` field.
+
+```
+curl -X POST -d '{}' http://localhost:8080/segment
+{"error":"segment file: missing file: the json body needs a file field"}
+```
