@@ -278,3 +278,41 @@ func TestPreflightHandler(t *testing.T) {
 		t.Error("missing Access-Control-Allow-Credentials")
 	}
 }
+
+func TestRouting_savedCORSOriginIsReadBack(t *testing.T) {
+	withCORSAllowOrigins(t, "https://moov.io")
+
+	t.Run("allowed origin", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "/files", nil)
+		req.Header.Set("Origin", "https://moov.io")
+		ctx := saveCORSHeadersIntoContext()(context.Background(), req)
+
+		w := httptest.NewRecorder()
+		respondWithSavedCORSHeaders()(ctx, w)
+
+		if v := w.Header().Get("Access-Control-Allow-Origin"); v != "https://moov.io" {
+			t.Errorf("Access-Control-Allow-Origin: %s", v)
+		}
+	})
+
+	t.Run("empty origin", func(t *testing.T) {
+		req := httptest.NewRequest("GET", "/files", nil)
+		ctx := saveCORSHeadersIntoContext()(context.Background(), req)
+
+		w := httptest.NewRecorder()
+		respondWithSavedCORSHeaders()(ctx, w)
+
+		if v := w.Header().Get("Access-Control-Allow-Origin"); v != "" {
+			t.Errorf("Access-Control-Allow-Origin: %s", v)
+		}
+	})
+
+	t.Run("nothing saved", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		respondWithSavedCORSHeaders()(context.Background(), w)
+
+		if v := w.Header().Get("Access-Control-Allow-Origin"); v != "" {
+			t.Errorf("Access-Control-Allow-Origin: %s", v)
+		}
+	})
+}
