@@ -328,6 +328,20 @@ type deleteFileResponse struct {
 	Err error `json:"err"`
 }
 
+// MarshalJSON returns the error under both "err" and "error". The "err" key is older and stays
+// so existing clients keep working. The "error" key matches the other responses.
+func (r deleteFileResponse) MarshalJSON() ([]byte, error) {
+	var msg *string
+	if r.Err != nil {
+		s := r.Err.Error()
+		msg = &s
+	}
+	return json.Marshal(struct {
+		Err   *string `json:"err"`
+		Error *string `json:"error"`
+	}{msg, msg})
+}
+
 func (r deleteFileResponse) error() error { return r.Err }
 
 func deleteFileEndpoint(s Service, logger log.Logger) endpoint.Endpoint {

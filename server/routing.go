@@ -259,7 +259,8 @@ func marshalStructWithError(in interface{}, w http.ResponseWriter) error {
 	out := make(map[string]interface{}, v.NumField())
 
 	for i := 0; i < v.NumField(); i++ {
-		name := v.Type().Field(i).Name
+		field := v.Type().Field(i)
+		name := field.Name
 		value := v.Field(i).Interface()
 		if value == nil {
 			continue
@@ -268,10 +269,26 @@ func marshalStructWithError(in interface{}, w http.ResponseWriter) error {
 			out["error"] = err.Error()
 		} else {
 			out[name] = value
+
+			// Older versions returned the Go field name (e.g. "File" and "ID") for error responses,
+			// while success responses use the json tag (e.g. "file" and "id"). Return both so
+			// existing clients keep working and the keys match the success response.
+			if tag := jsonName(field); tag != "" && tag != name {
+				out[tag] = value
+			}
 		}
 	}
 
 	return json.NewEncoder(w).Encode(out)
+}
+
+// jsonName returns the name of the json tag of a struct field, or an empty string if there is none.
+func jsonName(field reflect.StructField) string {
+	name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+	if name == "-" {
+		return ""
+	}
+	return name
 }
 
 // encodeResponse is the common method to encode all response types to the
