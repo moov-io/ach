@@ -11,7 +11,9 @@ permissions: {}
 jobs:
   bench:
     name: Run
-    runs-on: ubuntu-26.04
+    # Pin the runner image. Do not change this label in dependency updates.
+    # A change of image shifts the baseline and makes history hard to compare.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: write

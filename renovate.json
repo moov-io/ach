@@ -33,6 +33,9 @@
     },
     {
       "description": "Pin bench.yml to ubuntu-24.04 so nightly samples stay comparable",
+      "matchDatasources": [
+        "github-runners"
+      ],
       "matchFileNames": [
         ".github/workflows/bench.yml"
       ],
