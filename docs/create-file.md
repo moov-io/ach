@@ -79,6 +79,8 @@ A successful request returns status `200` and a JSON object with the file `id` a
 
 The server stores a file even if the file fails validation. The response then has status `400`, the `error` text, and the `id` and `file`. Use the `id` to get the file, change it, and validate it again. Call `DELETE /files/{fileID}` to remove a file that you do not want to keep.
 
+If a file with the same `id` exists, the server does not store the new file. The `error` is `already exists`, and the `id` is the ID of the file that exists.
+
 ```
 {"id":"3f2d23ee214","file":{...},"error":"..."}
 ```

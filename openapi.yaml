@@ -132,6 +132,7 @@ paths:
         '400':
           description: |
             The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
+            If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists.
             The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
             A body that is too large, or a query parameter that is not valid, has only the `error` key.
           content:
@@ -261,6 +262,7 @@ paths:
         '400':
           description: |
             The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
+            If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists.
             The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
             A body that is too large, or a query parameter that is not valid, has only the `error` key.
           content:
