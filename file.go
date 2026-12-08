@@ -1643,13 +1643,12 @@ type segmentCloneKey struct {
 }
 
 func isNilSegmentValue(v reflect.Value) bool {
-	switch v.Kind() {
+	switch v.Kind() { //nolint:exhaustive
 	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
 		return v.IsNil()
-	case reflect.Invalid:
-		return true
+	default:
+		return false
 	}
-	return false
 }
 
 // segmentWritable returns a value for v that reflection can read and set, also
@@ -1667,7 +1666,7 @@ func segmentWritable(v reflect.Value) reflect.Value {
 // Batch types have no map fields, so maps are copied by reference.
 func cloneSegmentValue(v reflect.Value, seen map[segmentCloneKey]reflect.Value) reflect.Value {
 	v = segmentWritable(v)
-	switch v.Kind() {
+	switch v.Kind() { //nolint:exhaustive
 	case reflect.Pointer:
 		if v.IsNil() {
 			return v
@@ -1712,13 +1711,16 @@ func cloneSegmentValue(v reflect.Value, seen map[segmentCloneKey]reflect.Value) 
 		segmentWritable(cp).Set(v)
 		for i := 0; i < v.NumField(); i++ {
 			f := segmentWritable(cp.Field(i))
-			switch f.Kind() {
+			switch f.Kind() { //nolint:exhaustive
 			case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Array, reflect.Struct:
 				f.Set(cloneSegmentValue(v.Field(i), seen))
+			default:
+				// Scalar values, functions and maps need no copy.
 			}
 		}
 		return cp
 	default:
+		// Scalar values, functions and maps have no nested pointers that need a copy.
 		return v
 	}
 }
@@ -1817,7 +1819,7 @@ func findSegmentBatchCore(v reflect.Value, depth int) *Batch {
 		return nil
 	}
 	v = segmentWritable(v)
-	switch v.Kind() {
+	switch v.Kind() { //nolint:exhaustive
 	case reflect.Pointer:
 		if v.Type() == reflect.TypeOf((*Batch)(nil)) {
 			core, _ := v.Interface().(*Batch)
@@ -1836,6 +1838,8 @@ func findSegmentBatchCore(v reflect.Value, depth int) *Batch {
 				return core
 			}
 		}
+	default:
+		// Other kinds do not contain a Batch.
 	}
 	return nil
 }
