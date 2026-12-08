@@ -93,7 +93,7 @@ Create a file on the HTTP server:
 curl -X POST --data-binary "@./ppd-debit.ach" http://localhost:8080/files/create
 ```
 ```
-{"id":"<YOUR-UNIQUE-FILE-ID>","file":{"id":"<YOUR-UNIQUE-FILE-ID>","fileHeader":{"id":"","immediateDestination":"231380104","immediateOrigin":"121042882", ...},"error":null}
+{"id":"<YOUR-UNIQUE-FILE-ID>","file":{"id":"<YOUR-UNIQUE-FILE-ID>","fileHeader":{"id":"","immediateDestination":"231380104","immediateOrigin":"121042882", ...}, ...},"error":null}
 ```
 
 The response has the `id` and the `file` as JSON. If the file fails validation, the response has status `400` and the `error`. The server still stores the file. See the [API reference](https://moov-io.github.io/ach/api/#post-/files/-fileID-).
