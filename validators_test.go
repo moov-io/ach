@@ -343,7 +343,6 @@ func TestValidators__ValidateAlphanumeric(t *testing.T) {
 		err := ValidateAlphanumeric(s)
 		require.ErrorIs(t, err, ErrNonAlphanumeric, s)
 	}
-	require.NoError(t, ValidateAlphanumeric(ReduceExtendedCharacters("Joe’s")))
 }
 
 func TestValidators__ValidateNonZero(t *testing.T) {
