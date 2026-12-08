@@ -223,11 +223,13 @@ paths:
               schema:
                 $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
         '500':
-          description: A query parameter is not valid. A body that has no file header or no file control record, such as an empty body, can also return this status. The response has only the `error` key.
+          description: |
+            A query parameter is not valid. The response has only the `error` key.
+            A body that has no file header or no file control record, such as an empty body, can also return this status. The service stores the File it read, so the response then has the `id`, `file`, `ID`, `File` and `error` keys.
           content:
             application/json:
               schema:
-                $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
+                $ref: '#/components/schemas/CreateFileErrorResponse'
     get:
       tags: ['ACH Files']
       summary: Retrieve File
@@ -364,11 +366,13 @@ paths:
               schema:
                 $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
         '500':
-          description: A query parameter is not valid. A body that has no file header or no file control record, such as an empty body, can also return this status. The response has only the `error` key.
+          description: |
+            A query parameter is not valid. The response has only the `error` key.
+            A body that has no file header or no file control record, such as an empty body, can also return this status. The service stores the File it read, so the response then has the `id`, `file`, `ID`, `File` and `error` keys.
           content:
             application/json:
               schema:
-                $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
+                $ref: '#/components/schemas/CreateFileErrorResponse'
   /files/{fileID}/build:
     get:
       tags: ['ACH Files']
