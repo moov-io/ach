@@ -123,10 +123,10 @@ This works like `-validate-totals`, with the same inputs, options, exit codes an
 Use `-fix` to modify ACH files. Currently supports updating the Effective Entry Date:
 
 ```bash
-achcli -fix -update-eed=20260102 input.ach
+achcli -fix -update-eed=260102 input.ach
 ```
 
-This will create a fixed file and output its path.
+The value uses the Nacha date format `YYMMDD`. The command does not check the value, and it cuts a longer value to 6 characters. It creates a fixed file and outputs its path.
 
 ## Examples
 
