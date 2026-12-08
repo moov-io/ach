@@ -1886,6 +1886,29 @@ func TestTwoFileADVControls(t *testing.T) {
 	}
 }
 
+// TestADVExtraRecordsAfterFileControl validates error when reading records after an ADV File Control
+func TestADVExtraRecordsAfterFileControl(t *testing.T) {
+	bs, err := os.ReadFile(filepath.Join("test", "testdata", "adv.ach"))
+	require.NoError(t, err)
+
+	// Append an extra record after the ADV FileControl
+	extra := string(bs) + "\n828000000200462760200000000000000025000000000000000000050000Company Name, Inc  121042880000001\n"
+	_, err = NewReader(strings.NewReader(extra)).Read()
+	require.True(t, base.Has(err, ErrExtraRecordsAfterFileControl), "got %v", err)
+}
+
+// TestADVEmptyFileControl validates that an all-zero ADV FileControl record is reported as ErrFileControl
+func TestADVEmptyFileControl(t *testing.T) {
+	bs, err := os.ReadFile(filepath.Join("test", "testdata", "adv.ach"))
+	require.NoError(t, err)
+
+	lines := strings.Split(string(bs), "\n")
+	// Replace the ADV FileControl (line 6, index 5) with an all-zero record
+	lines[5] = "9" + strings.Repeat("0", 70) + strings.Repeat(" ", 23)
+	_, err = NewReader(strings.NewReader(strings.Join(lines, "\n"))).Read()
+	require.True(t, base.Has(err, ErrFileControl), "got %v", err)
+}
+
 // testACHFileTooLongErr checks that it errors on a file that is too long
 func testACHFileTooLongErr(t testing.TB) {
 	f, err := os.Open(filepath.Join("test", "testdata", "20110729A-invalid.ach"))
