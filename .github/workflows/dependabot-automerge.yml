@@ -1,0 +1,39 @@
+# Enable GitHub auto-merge for Dependabot GitHub Actions updates.
+# Renovate does not update GitHub Actions in this repository.
+# Use https://app.stepsecurity.io/ to improve workflow security
+name: Automerge Dependabot PRs
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions: {}
+
+jobs:
+  automerge:
+    name: automerge
+    # Use the PR author, not github.actor. The actor is the last pusher and can be a person.
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == github.event.pull_request.head.repo.full_name
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # gh pr merge needs it to turn on auto-merge
+      pull-requests: write # gh pr merge needs it to turn on auto-merge
+    steps:
+      - name: Read Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enable auto-merge
+        if: steps.metadata.outputs.package-ecosystem == 'github_actions'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # --auto waits for required checks and reviews when the repository has them.
+          # With none configured, GitHub merges at once.
+          gh pr merge "$PR" --repo "$REPO" --auto --squash
