@@ -87,7 +87,7 @@ If a file with the same `id` exists, the server does not store the new file. The
 
 The `ID` and `File` keys in a `400` response are older names of `id` and `file`. They have the same values. Use `id` and `file`, which match the success response.
 
-A request that has a query parameter that is not valid returns status `400` and only the `error` key. A request that is too large returns status `413` and only the `error` key.
+A request that has a query parameter that is not valid returns only the `error` key. A request that is too large returns status `413` and only the `error` key.
 
 `DELETE /files/{fileID}` returns `{"err":null,"error":null}`. The `err` key is an older name of `error`. Use `error`.
 
