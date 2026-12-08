@@ -947,3 +947,23 @@ func TestBuildFile_ADVOriginatorStatusCode(t *testing.T) {
 	require.Equal(t, 0, readBack.Batches[0].GetHeader().OriginatorStatusCode,
 		"ADV batch from GetFileContents should have OriginatorStatusCode=0")
 }
+
+func TestReverseFile__ValidateOpts(t *testing.T) {
+	repo := NewRepositoryInMemory(testTTLDuration, nil)
+	s := NewService(repo)
+
+	file, err := ach.ReadFile(filepath.Join("..", "test", "testdata", "ppd-debit.ach"))
+	require.NoError(t, err)
+
+	opts := &ach.ValidateOpts{BypassOriginValidation: true}
+	file.ID = base.ID()
+	file.SetValidation(opts)
+	file.Header.ImmediateOrigin = "0000000000"
+	require.NoError(t, file.Validate())
+	require.NoError(t, repo.StoreFile(file))
+
+	reversed, err := s.ReverseFile(file.ID, time.Now())
+	require.NoError(t, err)
+	require.Equal(t, opts, reversed.GetValidation())
+	require.NoError(t, reversed.Validate())
+}
