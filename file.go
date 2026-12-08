@@ -1498,6 +1498,7 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 
 		var creditBatch Batcher
 		var debitBatch Batcher
+		var err error
 
 		switch bh.StandardEntryClassCode {
 		case ADV:
@@ -1532,10 +1533,15 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 			switch bh.ServiceClassCode {
 			case MixedDebitsAndCredits:
 				cbh := createSegmentFileBatchHeader(CreditsOnly, bh)
-				creditBatch, _ = NewBatch(cbh)
+				creditBatch, err = NewBatch(cbh)
 
 				dbh := createSegmentFileBatchHeader(DebitsOnly, bh)
-				debitBatch, _ = NewBatch(dbh)
+				debitBatch, err = NewBatch(dbh)
+				if err != nil {
+					// The SEC code is not supported. Return the error before the
+					// SetValidation calls, which panic on a nil batch.
+					return err
+				}
 
 				// Keep the source batch's validation options, so that Create does not
 				// replace custom TraceNumbers in the copied entries.

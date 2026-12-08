@@ -3798,3 +3798,29 @@ func TestFile__SegmentFilePreservesWrappedSource(t *testing.T) {
 		})
 	}
 }
+
+// TestFile__SegmentFileMixedUnsupportedSEC checks that SegmentFile returns an
+// error, and does not panic, when a mixed batch has validation options and an
+// SEC code that NewBatch does not support.
+func TestFile__SegmentFileMixedUnsupportedSEC(t *testing.T) {
+	header := mockBatchPPDHeader2()
+	header.ServiceClassCode = MixedDebitsAndCredits
+	batch := NewBatchPPD(header)
+	batch.AddEntry(mockPPDEntryDetail2())
+	debitEntry := mockPPDEntryDetail()
+	debitEntry.TransactionCode = CheckingDebit
+	debitEntry.SetTraceNumber(header.ODFIIdentification, 2)
+	batch.AddEntry(debitEntry)
+	require.NoError(t, batch.Create())
+	batch.SetValidation(&ValidateOpts{SkipAll: true})
+
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{SkipAll: true})
+	file.AddBatch(batch)
+	require.NoError(t, file.Create())
+
+	batch.GetHeader().StandardEntryClassCode = "ZZZ"
+	_, _, err := file.SegmentFile(NewSegmentFileConfiguration())
+	require.ErrorContains(t, err, "ZZZ")
+}
