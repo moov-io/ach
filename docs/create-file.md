@@ -12,7 +12,7 @@ Creating an Automated Clearing House (ACH) file can be done several ways:
 
 - [Using Go and our generated client](#go-client)
 - [Uploading a JSON representation](#upload-a-json-representation)
-- [Uploading a raw ACH file](#upload-a-json-representation)
+- [Uploading a raw ACH file](#upload-a-raw-ach-file)
 
 ## Go client
 
@@ -34,13 +34,15 @@ In Ruby we have an example of [creating an ACH file from JSON](https://github.co
 
 We have [example ACH files](https://github.com/moov-io/ach/blob/master/test/testdata/ppd-valid.json) in JSON.
 
-Note: The header `Content-Type: application/json` must be set to parse the file as JSON, otherwise Nacha's format will be assumed.
+Use `POST /files/create` to create a file. The server makes a random ID only when the request body does not have an ID. A nonempty `id` in the body is kept when the server can read the body. If the server cannot read the body, it stores an empty file with a random ID and returns the parse error. Use `POST /files/{fileID}` to create a file with your own ID. The path value `create` is reserved: `POST /files/create` and `POST /files/create/new` do not use it as the ID of the file. The endpoint `POST /files/{fileID}/new` does the same as `POST /files/{fileID}`. It exists because some generated clients need an endpoint that accepts a string body.
+
+Note: The server does not use the `Content-Type` header to pick the format. It reads the body as JSON if the body is valid JSON. If not, it reads the body as a Nacha formatted file. We recommend that you set `Content-Type: application/json` for JSON files.
 
 ### Validate options
 
 When creating a file the server supports query parameters for setting `ValidateOpts` values.
 
-Example: `POST /files/create?requireABAOrigin=true&bypassDestination=true`
+Example: `POST /files/create?requireABAOrigin=true&bypassDestinationValidation=true`
 
 | Query Param                        | Validation Option                  |
 |------------------------------------|------------------------------------|
@@ -122,4 +124,4 @@ Our ACH HTTP server also handles [uploading raw ACH files](https://moov-io.githu
 | XCK      | Destroyed Check Entry                 | [Debit](https://github.com/moov-io/ach/blob/master/test/ach-xck-read/xck-debit.ach)  | [XCK Read](https://pkg.go.dev/github.com/moov-io/ach/examples#example-package-XckReadDebit) | [XCK Write](https://pkg.go.dev/github.com/moov-io/ach/examples#example-package-XckWriteDebit) |
 
 
-Note: The header `Content-Type: text/plain` should be set.
+Note: The server reads a body that is not valid JSON as a Nacha formatted file. We recommend that you set `Content-Type: text/plain`.
