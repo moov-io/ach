@@ -134,15 +134,22 @@ paths:
             The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
             If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists. The `file` is the File that the request sent.
             The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
-            A response for a query parameter that is not valid has only the `error` key. See the `500` response.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CreateFileErrorResponse'
         '413':
-          description: The request body is too large. See error in response body
+          description: The request body is too large. The response has only the `error` key.
+          content:
+            application/json:
+              schema:
+                $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
         '500':
-          description: A query parameter is not valid. A body that has no file header or no file control record, such as an empty body, can also return this status. See error in response body
+          description: A query parameter is not valid. A body that has no file header or no file control record, such as an empty body, can also return this status. The response has only the `error` key.
+          content:
+            application/json:
+              schema:
+                $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
     get:
       tags: ['ACH Files']
       summary: Retrieve File
@@ -268,15 +275,22 @@ paths:
             The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
             If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists. The `file` is the File that the request sent.
             The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
-            A response for a query parameter that is not valid has only the `error` key. See the `500` response.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CreateFileErrorResponse'
         '413':
-          description: The request body is too large. See error in response body
+          description: The request body is too large. The response has only the `error` key.
+          content:
+            application/json:
+              schema:
+                $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
         '500':
-          description: A query parameter is not valid. A body that has no file header or no file control record, such as an empty body, can also return this status. See error in response body
+          description: A query parameter is not valid. A body that has no file header or no file control record, such as an empty body, can also return this status. The response has only the `error` key.
+          content:
+            application/json:
+              schema:
+                $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
   /files/{fileID}/build:
     get:
       tags: ['ACH Files']
