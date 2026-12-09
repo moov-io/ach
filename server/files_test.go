@@ -522,7 +522,7 @@ func TestFiles__validateFileEndpoint(t *testing.T) {
 	req := httptest.NewRequest("GET", fmt.Sprintf("/files/%s/validate", file.ID), strings.NewReader(rawBody))
 
 	router := mux.NewRouter()
-	router.Methods("GET", "POST").Path("/files/{id}/validate").Handler(
+	router.Methods("GET").Path("/files/{id}/validate").Handler(
 		httptransport.NewServer(validateFileEndpoint(svc, logger), decodeValidateFileRequest, encodeResponse),
 	)
 
