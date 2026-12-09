@@ -539,6 +539,134 @@ func TestFiles__validateFileEndpoint(t *testing.T) {
 	}
 }
 
+func TestFiles__validateFileEndpoint_ValidateTotals(t *testing.T) {
+	logger := log.NewNopLogger()
+	repo := NewRepositoryInMemory(testTTLDuration, logger)
+	svc := NewService(repo)
+
+	raw, err := os.ReadFile(filepath.Join("..", "test", "testdata", "ppd-debit.ach"))
+	require.NoError(t, err)
+
+	// storeRaw reads a raw Nacha file without validation, so the stored control
+	// records are kept as they were in the file, and stores it under id.
+	storeRaw := func(t *testing.T, id, contents string) {
+		t.Helper()
+
+		r := ach.NewReader(strings.NewReader(contents))
+		r.SetValidation(&ach.ValidateOpts{SkipAll: true})
+		file, err := r.Read()
+		require.NoError(t, err)
+
+		file.ID = id
+		require.NoError(t, repo.StoreFile(&file))
+	}
+
+	balanced := string(raw)
+	// FileControl BatchCount is 2, but the file has one batch.
+	wrongBatchCount := strings.Replace(balanced, "\n9000001000001", "\n9000002000001", 1)
+	// The entry amount no longer matches the BatchControl debit total.
+	wrongEntryAmount := strings.Replace(balanced, "12345678         0100000000", "12345678         0100000001", 1)
+	require.NotEqual(t, balanced, wrongBatchCount)
+	require.NotEqual(t, balanced, wrongEntryAmount)
+
+	storeRaw(t, "balanced", balanced)
+	storeRaw(t, "wrong-batch-count", wrongBatchCount)
+	storeRaw(t, "wrong-entry-amount", wrongEntryAmount)
+
+	router := mux.NewRouter()
+	router.Methods("GET", "POST").Path("/files/{id}/validate").Handler(
+		httptransport.NewServer(validateFileEndpoint(svc, logger), decodeValidateFileRequest, encodeResponse, httptransport.ServerErrorEncoder(encodeError)),
+	)
+
+	cases := []struct {
+		name         string
+		method       string
+		fileID       string
+		query        string
+		expectedCode int
+		expectedBody string
+	}{
+		{
+			name:         "balanced file passes totals with skipAll",
+			fileID:       "balanced",
+			query:        "skipAll=true&validateTotals=true",
+			expectedCode: http.StatusOK,
+		},
+		{
+			name:         "skipAll alone does not check totals",
+			fileID:       "wrong-batch-count",
+			query:        "skipAll=true",
+			expectedCode: http.StatusOK,
+		},
+		{
+			name:         "validateTotals=false does not check totals",
+			fileID:       "wrong-batch-count",
+			query:        "skipAll=true&validateTotals=false",
+			expectedCode: http.StatusOK,
+		},
+		{
+			name:         "wrong file BatchCount fails with skipAll",
+			fileID:       "wrong-batch-count",
+			query:        "skipAll=true&validateTotals=true",
+			expectedCode: http.StatusBadRequest,
+			expectedBody: "BatchCount calculated 1 is out-of-balance with file control 2",
+		},
+		{
+			name:         "wrong batch debit total fails with skipAll",
+			fileID:       "wrong-entry-amount",
+			query:        "skipAll=true&validateTotals=true",
+			expectedCode: http.StatusBadRequest,
+			expectedBody: "calculated 100000001 is out-of-balance with batch control 100000000",
+		},
+		{
+			name:         "invalid boolean returns 400",
+			fileID:       "balanced",
+			query:        "validateTotals=maybe",
+			expectedCode: http.StatusBadRequest,
+			expectedBody: "validateTotals is an invalid boolean",
+		},
+		{
+			name:         "POST validateTotals=true fails a wrong file with skipAll",
+			method:       "POST",
+			fileID:       "wrong-batch-count",
+			query:        "skipAll=true&validateTotals=true",
+			expectedCode: http.StatusBadRequest,
+			expectedBody: "BatchCount calculated 1 is out-of-balance with file control 2",
+		},
+		{
+			name:         "POST invalid boolean returns 400",
+			method:       "POST",
+			fileID:       "balanced",
+			query:        "validateTotals=maybe",
+			expectedCode: http.StatusBadRequest,
+			expectedBody: "validateTotals is an invalid boolean",
+		},
+		{
+			name:         "empty validateTotals does not check totals",
+			fileID:       "wrong-batch-count",
+			query:        "skipAll=true&validateTotals=",
+			expectedCode: http.StatusOK,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			method := tc.method
+			if method == "" {
+				method = "GET"
+			}
+			req := httptest.NewRequest(method, fmt.Sprintf("/files/%s/validate?%s", tc.fileID, tc.query), nil)
+			router.ServeHTTP(w, req)
+			w.Flush()
+
+			require.Equal(t, tc.expectedCode, w.Code, w.Body.String())
+			if tc.expectedBody != "" {
+				require.Contains(t, w.Body.String(), tc.expectedBody)
+			}
+		})
+	}
+}
+
 func TestFiles__ValidateOpts(t *testing.T) {
 	logger := log.NewNopLogger()
 	repo := NewRepositoryInMemory(testTTLDuration, logger)
@@ -1509,6 +1637,7 @@ func TestFiles_MergeFiles(t *testing.T) {
 		FileIDs: []string{file.ID},
 		Files:   []*ach.File{file2},
 	})
+	require.NoError(t, err)
 	req := httptest.NewRequest("POST", "/merge", &body)
 
 	w := httptest.NewRecorder()

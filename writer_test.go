@@ -182,6 +182,7 @@ func testIATWrite(t testing.TB) {
 
 	iatBatch2 := IATBatch{}
 	iatBatch2.SetHeader(mockIATBatchHeaderFF())
+	iatBatch2.GetHeader().ServiceClassCode = DebitsOnly
 	iatBatch2.AddEntry(mockIATEntryDetail())
 	iatBatch2.GetEntries()[0].TransactionCode = CheckingDebit
 	iatBatch2.GetEntries()[0].Amount = 2000
@@ -280,6 +281,7 @@ func testPPDIATWrite(t testing.TB) {
 
 	iatBatch2 := IATBatch{}
 	iatBatch2.SetHeader(mockIATBatchHeaderFF())
+	iatBatch2.GetHeader().ServiceClassCode = DebitsOnly
 	iatBatch2.AddEntry(mockIATEntryDetail())
 	iatBatch2.GetEntries()[0].TransactionCode = CheckingDebit
 	iatBatch2.GetEntries()[0].Amount = 2000
@@ -879,5 +881,34 @@ func TestWriter_writeLine(t *testing.T) {
 			require.NoError(t, w.Flush())
 			require.Equal(t, tt.want, buf.Bytes())
 		})
+	}
+}
+
+func TestWriterLineEndingDefault(t *testing.T) {
+	file, err := ReadFile(filepath.Join("test", "testdata", "ppd-debit.ach"))
+	require.NoError(t, err)
+
+	cases := []struct {
+		opts *WriteOpts
+		want string
+	}{
+		{nil, "\n"},
+		{&WriteOpts{}, "\n"},
+		{&WriteOpts{LineEnding: "\r\n"}, "\r\n"},
+	}
+	for _, tc := range cases {
+		var buf bytes.Buffer
+		w := NewWriterWithOpts(&buf, tc.opts)
+		require.Equal(t, tc.want, w.LineEnding)
+		require.NoError(t, w.Write(file))
+		require.NoError(t, w.Flush())
+
+		out := buf.String()
+		require.True(t, strings.HasSuffix(out, tc.want), "%q", tc.want)
+		lines := strings.Split(strings.TrimSuffix(out, tc.want), tc.want)
+		require.Len(t, lines, 10, "%q", tc.want)
+		for i, line := range lines {
+			require.Len(t, line, 94, "line %d (%q)", i, tc.want)
+		}
 	}
 }

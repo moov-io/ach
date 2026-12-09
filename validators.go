@@ -457,6 +457,20 @@ var (
 	ErrOnlyZeros = errors.New("contains only spaces and zeros")
 )
 
+// ValidateAlphanumeric returns an error wrapping ErrNonAlphanumeric if s contains a character
+// outside the set ach accepts in alphanumeric fields: ASCII 0x20–0x7E, À–ÿ, and
+// NBSP ¢ ¦ ¬ ±. BatchHeader.CompanyName and CompanyEntryDescription are checked with this rule.
+func ValidateAlphanumeric(s string) error {
+	return (&validator{}).isAlphanumeric(s)
+}
+
+// ValidateNonZero returns ErrOnlyZeros if s is empty or contains only zeros and whitespace
+// (unicode.IsSpace, which includes NBSP). BatchHeader.CompanyName and CompanyEntryDescription
+// are checked with this rule.
+func ValidateNonZero(s string) error {
+	return (&validator{}).isNonZero(s)
+}
+
 // isNonZero checks if a string is not blank and non-zero
 func (v *validator) isNonZero(s string) error {
 	for _, r := range s {

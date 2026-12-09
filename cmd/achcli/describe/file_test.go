@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/moov-io/ach"
@@ -88,4 +89,28 @@ func TestFormatAmount(t *testing.T) {
 	require.Equal(t, "12345", formatAmount(false, 12345))
 	require.Equal(t, "123.45", formatAmount(true, 12345))
 	require.Equal(t, "1,234,567.89", formatAmount(true, 123456789))
+}
+
+func TestDescribeFileControlTotals(t *testing.T) {
+	for _, pretty := range []bool{false, true} {
+		file := ach.NewFile()
+		file.Control.BatchCount = 1
+		file.Control.BlockCount = 1
+		file.Control.EntryAddendaCount = 2
+		file.Control.TotalDebitEntryDollarAmountInFile = 12345
+		file.Control.TotalCreditEntryDollarAmountInFile = 67890
+
+		var buf bytes.Buffer
+		File(&buf, file, &Opts{PrettyAmounts: pretty})
+
+		lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+		require.GreaterOrEqual(t, len(lines), 2)
+		require.Equal(t, []string{"BatchCount", "BlockCount", "EntryAddendaCount", "TotalDebitAmount", "TotalCreditAmount"},
+			strings.Fields(lines[len(lines)-2]))
+
+		fields := strings.Fields(lines[len(lines)-1])
+		require.Len(t, fields, 5)
+		require.Equal(t, formatAmount(pretty, 12345), fields[3], "TotalDebitAmount (pretty=%v)", pretty)
+		require.Equal(t, formatAmount(pretty, 67890), fields[4], "TotalCreditAmount (pretty=%v)", pretty)
+	}
 }

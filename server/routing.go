@@ -52,7 +52,7 @@ var (
 // contextKey is a unique (and compariable) type we use
 // to store and retrieve additional information in the
 // go-kit context.
-var contextKey struct{}
+type contextKey struct{}
 
 // saveCORSHeadersIntoContext saves CORS headers into the go-kit context.
 //
@@ -60,7 +60,7 @@ var contextKey struct{}
 func saveCORSHeadersIntoContext() httptransport.RequestFunc {
 	return func(ctx context.Context, r *http.Request) context.Context {
 		origin := r.Header.Get("Origin")
-		return context.WithValue(ctx, contextKey, origin)
+		return context.WithValue(ctx, contextKey{}, origin)
 	}
 }
 
@@ -71,7 +71,7 @@ func saveCORSHeadersIntoContext() httptransport.RequestFunc {
 // This is designed to be added as a ServerOption in our main http handler.
 func respondWithSavedCORSHeaders() httptransport.ServerResponseFunc {
 	return func(ctx context.Context, w http.ResponseWriter) context.Context {
-		v, ok := ctx.Value(contextKey).(string)
+		v, ok := ctx.Value(contextKey{}).(string)
 		if ok && v != "" {
 			moovhttp.SetAccessControlAllowHeaders(w, v) // set CORS headers
 		}

@@ -108,16 +108,16 @@ func decodeCreateBatchRequest(_ context.Context, r *http.Request) (interface{}, 
 }, "batches":[%v] }`
 	file, err := ach.FileFromJSON([]byte(fmt.Sprintf(fileContentsShim, string(body))))
 	if err != nil {
-		return nil, err
+		return nil, badRequest(err)
 	}
 	if len(file.Batches) == 1 {
 		req.Batch = file.Batches[0]
 	}
 	if req.Batch == nil {
-		return nil, errors.New("no Batch provided")
+		return nil, badRequest(errors.New("no Batch provided"))
 	}
 	if err := req.Batch.Validate(); err != nil {
-		return nil, err
+		return nil, badRequest(err)
 	}
 	return req, nil
 }

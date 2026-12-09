@@ -653,6 +653,9 @@ func (iatBatch *IATBatch) Validate() error {
 		if iatBatch.Header.ServiceClassCode == AutomatedAccountingAdvices {
 			return iatBatch.Error("ServiceClassCode", ErrBatchServiceClassCode, iatBatch.Header.ServiceClassCode)
 		}
+		if err := iatBatch.validTranCodeForServiceClassCode(entry); err != nil {
+			return err
+		}
 		if entry.isCorrection() || entry.Category == CategoryNOC {
 			if iatBatch.GetHeader().IATIndicator != IATCOR {
 				return iatBatch.Error("IATIndicator", NewErrBatchIATNOC(iatBatch.GetHeader().IATIndicator, IATCOR))
@@ -672,6 +675,20 @@ func (iatBatch *IATBatch) Validate() error {
 			}
 		}
 
+	}
+	return nil
+}
+
+// validTranCodeForServiceClassCode returns an error when the entry's TransactionCode isn't allowed by the
+// batch's ServiceClassCode, such as a debit in a credits only (220) batch. Domestic batches make the same
+// check with Batch.ValidTranCodeForServiceClassCode.
+func (iatBatch *IATBatch) validTranCodeForServiceClassCode(entry *IATEntryDetail) error {
+	if iatBatch.Header == nil || entry == nil {
+		return nil
+	}
+	field, value, err := checkTranCodeForServiceClassCode(iatBatch.Header.ServiceClassCode, entry.TransactionCode, entry.validateOpts)
+	if err != nil {
+		return iatBatch.Error(field, err, value)
 	}
 	return nil
 }

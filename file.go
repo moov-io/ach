@@ -503,6 +503,7 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 
 		for _, e := range iatBatch.Entries {
 			setIATEntryRecordType(e)
+			e.SetValidation(f.validateOpts)
 		}
 
 		if err := iatBatch.build(); err != nil {
@@ -1190,6 +1191,9 @@ func (f *File) validateBatches(opts *ValidateOpts) error {
 		}
 		for _, ed := range f.IATBatches[i].GetEntries() {
 			if err := ed.Validate(); err != nil {
+				return err
+			}
+			if err := f.IATBatches[i].validTranCodeForServiceClassCode(ed); err != nil {
 				return err
 			}
 		}

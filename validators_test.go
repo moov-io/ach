@@ -334,3 +334,22 @@ func TestValidators__validateJulianDay(t *testing.T) {
 		}
 	}
 }
+
+func TestValidators__ValidateAlphanumeric(t *testing.T) {
+	for _, s := range []string{"", "PAYROLL", "Café ±¢", " ¦¬Ø ÿ"} {
+		require.NoError(t, ValidateAlphanumeric(s), s)
+	}
+	for _, s := range []string{"coffee☕", "咖啡", "Joe’s", "a\tb", "a\x00b", "a\xffb", "¡"} {
+		err := ValidateAlphanumeric(s)
+		require.ErrorIs(t, err, ErrNonAlphanumeric, s)
+	}
+}
+
+func TestValidators__ValidateNonZero(t *testing.T) {
+	for _, s := range []string{"1000", "A", " 0 1"} {
+		require.NoError(t, ValidateNonZero(s), s)
+	}
+	for _, s := range []string{"", "    ", "0000", "0  0"} {
+		require.ErrorIs(t, ValidateNonZero(s), ErrOnlyZeros, s)
+	}
+}
