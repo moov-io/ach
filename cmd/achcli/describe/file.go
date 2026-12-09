@@ -22,6 +22,15 @@ type Opts struct {
 	mask.Options
 
 	PrettyAmounts bool
+
+	CodeFormatter func(code string) string
+}
+
+func (o *Opts) formatCode(code string) string {
+	if o.CodeFormatter == nil {
+		return code
+	}
+	return o.CodeFormatter(code)
 }
 
 func File(ww io.Writer, file *ach.File, opts *Opts) {
@@ -82,7 +91,8 @@ func File(ww io.Writer, file *ach.File, opts *Opts) {
 				dumpAddenda05(w, file.Batches[i], e.Addenda05[a], opts)
 			}
 			dumpAddenda98(w, opts, e.Addenda98)
-			dumpAddenda99(w, e.Addenda99)
+			dumpAddenda98Refused(w, opts, e.Addenda98Refused)
+			dumpAddenda99(w, opts, e.Addenda99)
 			dumpAddenda99Dishonored(w, e.Addenda99Dishonored)
 			dumpAddenda99Contested(w, e.Addenda99Contested)
 		}
@@ -152,7 +162,7 @@ func File(ww io.Writer, file *ach.File, opts *Opts) {
 			}
 
 			dumpAddenda98(w, opts, e.Addenda98)
-			dumpAddenda99(w, e.Addenda99)
+			dumpAddenda99(w, opts, e.Addenda99)
 		}
 
 		bc := iatBatch.GetControl()
@@ -247,17 +257,34 @@ func dumpAddenda98(w *tabwriter.Writer, opts *Opts, a *ach.Addenda98) {
 		data = mask.Number(data)
 	}
 
-	fmt.Fprintf(w, "      %s\t%s\t%s\t%s\t%s\n", a.ChangeCode, a.OriginalTraceField(), a.OriginalDFIField(), data, a.TraceNumberField())
+	fmt.Fprintf(w, "      %s\t%s\t%s\t%s\t%s\n", opts.formatCode(a.ChangeCode), a.OriginalTraceField(), a.OriginalDFIField(), data, a.TraceNumberField())
 }
 
-func dumpAddenda99(w *tabwriter.Writer, a *ach.Addenda99) {
+func dumpAddenda98Refused(w *tabwriter.Writer, opts *Opts, a *ach.Addenda98Refused) {
+	if a == nil {
+		return
+	}
+
+	fmt.Fprintln(w, "\n      Addenda98Refused")
+	fmt.Fprintln(w, "      RefusedChangeCode\tOriginalTrace\tOriginalDFI\tCorrectedData\tChangeCode\tTraceSequenceNumber\tTraceNumber")
+
+	data := a.CorrectedData
+	if opts.MaskCorrectedData {
+		data = mask.Number(data)
+	}
+
+	fmt.Fprintf(w, "      %s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		opts.formatCode(a.RefusedChangeCode), a.OriginalTraceField(), a.OriginalDFIField(), data, opts.formatCode(a.ChangeCode), a.TraceSequenceNumberField(), a.TraceNumberField())
+}
+
+func dumpAddenda99(w *tabwriter.Writer, opts *Opts, a *ach.Addenda99) {
 	if a == nil {
 		return
 	}
 
 	fmt.Fprintln(w, "\n      Addenda99")
 	fmt.Fprintln(w, "      ReturnCode\tOriginalTrace\tDateOfDeath\tOriginalDFI\tAddendaInformation\tTraceNumber")
-	fmt.Fprintf(w, "      %s\t%s\t%s\t%s\t%s\t%s\n", a.ReturnCode, a.OriginalTraceField(), a.DateOfDeathField(), a.OriginalDFIField(), a.AddendaInformationField(), a.TraceNumberField())
+	fmt.Fprintf(w, "      %s\t%s\t%s\t%s\t%s\t%s\n", opts.formatCode(a.ReturnCode), a.OriginalTraceField(), a.DateOfDeathField(), a.OriginalDFIField(), a.AddendaInformationField(), a.TraceNumberField())
 }
 
 func dumpAddenda10(w *tabwriter.Writer, a *ach.Addenda10) {

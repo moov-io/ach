@@ -114,3 +114,116 @@ func TestDescribeFileControlTotals(t *testing.T) {
 		require.Equal(t, formatAmount(pretty, 67890), fields[4], "TotalCreditAmount (pretty=%v)", pretty)
 	}
 }
+
+func describeFixture(t *testing.T, name string, opts *Opts) string {
+	t.Helper()
+
+	file, err := ach.ReadFile(filepath.Join("..", "..", "..", "test", "testdata", name))
+	require.NoError(t, err)
+
+	var buf bytes.Buffer
+	File(&buf, file, opts)
+	return buf.String()
+}
+
+func rowAfter(t *testing.T, output, header string) []string {
+	t.Helper()
+
+	lines := strings.Split(output, "\n")
+	for i := range lines {
+		if strings.Join(strings.Fields(lines[i]), " ") == header {
+			require.Less(t, i+1, len(lines))
+			return strings.Fields(lines[i+1])
+		}
+	}
+	require.Failf(t, "header not found", "%q in:\n%s", header, output)
+	return nil
+}
+
+func TestDescribeCodeFormatter(t *testing.T) {
+	tests := []struct {
+		name    string
+		fixture string
+		want    []string
+	}{
+		{"return codes", "return-WEB.ach", []string{"<b>R01</b>", "<b>R03</b>"}},
+		{"change code", "cor-example.ach", []string{"<b>C01</b>"}},
+		{"IAT change code", "iat-addenda98.ach", []string{"<b>C01</b>"}},
+		{"IAT return code", "iat-addenda99.ach", []string{"<b>R01</b>"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out := describeFixture(t, tc.fixture, &Opts{
+				CodeFormatter: func(code string) string { return "<b>" + code + "</b>" },
+			})
+
+			for _, want := range tc.want {
+				require.Contains(t, out, want)
+			}
+			require.Equal(t, len(tc.want), strings.Count(out, "<b>"))
+		})
+	}
+}
+
+func TestDescribeCodeFormatter_Unset(t *testing.T) {
+	for _, fixture := range []string{"return-WEB.ach", "cor-example.ach", "iat-addenda98.ach", "iat-addenda99.ach"} {
+		t.Run(fixture, func(t *testing.T) {
+			identity := &Opts{CodeFormatter: func(code string) string { return code }}
+
+			require.Equal(t, describeFixture(t, fixture, identity), describeFixture(t, fixture, nil))
+			require.Equal(t, describeFixture(t, fixture, &Opts{}), describeFixture(t, fixture, nil))
+		})
+	}
+}
+
+func refusedNOC() *ach.Addenda98Refused {
+	refused := ach.NewAddenda98Refused()
+	refused.RefusedChangeCode = "C62"
+	refused.OriginalTrace = "059999990000003"
+	refused.OriginalDFI = "05999999"
+	refused.CorrectedData = "68-6547"
+	refused.ChangeCode = "C01"
+	refused.TraceSequenceNumber = "0000002"
+	refused.TraceNumber = "059999990000001"
+	return refused
+}
+
+func describeRefused(t *testing.T, opts *Opts) string {
+	t.Helper()
+
+	file, err := ach.ReadFile(filepath.Join("..", "..", "..", "test", "testdata", "cor-example.ach"))
+	require.NoError(t, err)
+
+	entry := file.Batches[0].GetEntries()[0]
+	entry.Addenda98 = nil
+	entry.Addenda98Refused = refusedNOC()
+
+	var buf bytes.Buffer
+	File(&buf, file, opts)
+	return buf.String()
+}
+
+const refusedHeader = "RefusedChangeCode OriginalTrace OriginalDFI CorrectedData ChangeCode TraceSequenceNumber TraceNumber"
+
+func TestDescribeRefusedNOC(t *testing.T) {
+	out := describeRefused(t, nil)
+
+	require.Contains(t, out, "Addenda98Refused")
+	require.Equal(t, []string{"C62", "059999990000003", "05999999", "68-6547", "C01", "0000002", "059999990000001"},
+		rowAfter(t, out, refusedHeader))
+	require.NotContains(t, out, "Addenda98\n")
+}
+
+func TestDescribeRefusedNOC_Options(t *testing.T) {
+	out := describeRefused(t, &Opts{
+		Options:       mask.Options{MaskCorrectedData: true},
+		CodeFormatter: func(code string) string { return "<" + code + ">" },
+	})
+
+	row := rowAfter(t, out, refusedHeader)
+	require.Equal(t, []string{"<C62>", "059999990000003", "05999999", "***6547", "<C01>", "0000002", "059999990000001"}, row)
+}
+
+func TestDescribeRefusedNOC_Absent(t *testing.T) {
+	require.NotContains(t, describeFixture(t, "cor-example.ach", nil), "Addenda98Refused")
+}
