@@ -1032,3 +1032,57 @@ func TestMergeFiles__IATBatchHeaderFields(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeFiles__BatchHeaderFields(t *testing.T) {
+	newFile := func(t *testing.T, traceNumber string, modify func(bh *BatchHeader)) *File {
+		t.Helper()
+
+		bh := mockBatchPPDHeader()
+		modify(bh)
+
+		entry := mockPPDEntryDetail()
+		entry.TraceNumber = traceNumber
+
+		batch := NewBatchPPD(bh)
+		batch.AddEntry(entry)
+		require.NoError(t, batch.Create())
+
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.AddBatch(batch)
+		require.NoError(t, file.Create())
+		return file
+	}
+
+	cases := []struct {
+		name   string
+		modify func(bh *BatchHeader)
+	}{
+		{"CompanyDiscretionaryData", func(bh *BatchHeader) { bh.CompanyDiscretionaryData = "BONUS" }},
+		{"CompanyDescriptiveDate", func(bh *BatchHeader) { bh.CompanyDescriptiveDate = "261215" }},
+		{"SettlementDate", func(bh *BatchHeader) { bh.SettlementDate = "349" }},
+		{"OriginatorStatusCode", func(bh *BatchHeader) { bh.OriginatorStatusCode = 2 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f1 := newFile(t, "121042880000001", func(*BatchHeader) {})
+			f2 := newFile(t, "121042880000002", tc.modify)
+
+			out, err := MergeFiles([]*File{f1, f2})
+			require.NoError(t, err)
+			require.Len(t, out, 1)
+			require.Len(t, out[0].Batches, 2)
+
+			var got []string
+			for _, batch := range out[0].Batches {
+				require.Len(t, batch.GetEntries(), 1)
+				got = append(got, batch.GetHeader().String()[:87])
+			}
+			require.ElementsMatch(t, []string{
+				f1.Batches[0].GetHeader().String()[:87],
+				f2.Batches[0].GetHeader().String()[:87],
+			}, got)
+			require.NoError(t, out[0].Validate())
+		})
+	}
+}
