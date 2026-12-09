@@ -920,7 +920,7 @@ components:
       description: Optional parameter to disable all validation checks for a File
       schema:
         type: boolean
-        ValidateTotals:
+    ValidateTotals:
       name: validateTotals
       in: query
       description: |
