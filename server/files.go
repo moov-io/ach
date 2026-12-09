@@ -514,6 +514,10 @@ type validateFileRequest struct {
 	requestID string
 
 	opts *ach.ValidateOpts
+
+	// validateTotals also checks the stored file and batch control totals,
+	// even when opts.SkipAll is set.
+	validateTotals bool
 }
 
 type validateFileResponse struct {
@@ -530,6 +534,9 @@ func validateFileEndpoint(s Service, logger log.Logger) endpoint.Endpoint {
 		}
 
 		err := s.ValidateFile(req.ID, req.opts)
+		if err == nil && req.validateTotals {
+			err = validateFileTotals(s, req.ID)
+		}
 		if logger != nil {
 			logger := logger.With(log.Fields{
 				"files":     log.String("validateFile"),
@@ -546,6 +553,16 @@ func validateFileEndpoint(s Service, logger log.Logger) endpoint.Endpoint {
 		}
 		return validateFileResponse{err}, nil
 	}
+}
+
+// validateFileTotals compares the stored file and batch control records against
+// values calculated from the batches and entries. It does not modify the file.
+func validateFileTotals(s Service, id string) error {
+	f, err := s.GetFile(id)
+	if err != nil {
+		return fmt.Errorf("problem reading file %s: %w", id, err)
+	}
+	return f.ValidateTotals()
 }
 
 func decodeValidateFileRequest(_ context.Context, r *http.Request) (interface{}, error) {
@@ -565,6 +582,11 @@ func decodeValidateFileRequest(_ context.Context, r *http.Request) (interface{},
 		return nil, err
 	}
 	req.opts = validateOpts
+
+	req.validateTotals, err = readValidateTotals(r)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }

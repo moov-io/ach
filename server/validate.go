@@ -55,7 +55,24 @@ const (
 	bypassBatchValidation            = "bypassBatchValidation"
 	skipFileCreationValidation       = "skipFileCreationValidation"
 	skipBatchHeaderCompanyValidation = "skipBatchHeaderCompanyValidation"
+
+	// validateTotals is not a ValidateOpts field. It asks the validate endpoint to also
+	// run File.ValidateTotals, which still runs when skipAll is set.
+	validateTotals = "validateTotals"
 )
+
+// readValidateTotals reports whether the validateTotals query parameter is set to true.
+func readValidateTotals(request *http.Request) (bool, error) {
+	input := request.URL.Query().Get(validateTotals)
+	if input == "" {
+		return false, nil
+	}
+	yes, err := strconv.ParseBool(input)
+	if err != nil {
+		return false, fmt.Errorf("%s is an invalid boolean: %v", validateTotals, err)
+	}
+	return yes, nil
+}
 
 // readValidateOpts parses ValidateOpts from the URL query parameters and from the request body.
 // A copy of the request body is returned. Callers are responsible for closing the body.

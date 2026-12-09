@@ -463,6 +463,7 @@ paths:
       - $ref: "#/components/parameters/UnequalAddendaCounts"
       - $ref: "#/components/parameters/UnequalServiceClassCode"
       - $ref: "#/components/parameters/UnorderedBatchNumbers"
+      - $ref: "#/components/parameters/ValidateTotals"
     get:
       tags: ['ACH Files']
       summary: Validate File
@@ -917,6 +918,13 @@ components:
       name: skipAll
       in: query
       description: Optional parameter to disable all validation checks for a File
+      schema:
+        type: boolean
+    ValidateTotals:
+      name: validateTotals
+      in: query
+      description: |
+        Optional parameter to also compare the stored file and batch control records (batch and entry/addenda counts, entry hashes, and debit and credit totals) against values calculated from the entries. These checks run even when skipAll is true, so skipAll=true&validateTotals=true checks only balancing. Files created from JSON have their control records recalculated, so this is most useful for files uploaded in Nacha format.
       schema:
         type: boolean
     RequireABAOrigin:
