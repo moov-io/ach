@@ -23,8 +23,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"time"
+	"unsafe"
 
 	"github.com/moov-io/base"
 )
@@ -1500,6 +1502,7 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 
 		var creditBatch Batcher
 		var debitBatch Batcher
+		var err error
 
 		switch bh.StandardEntryClassCode {
 		case ADV:
@@ -1514,7 +1517,7 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 
 				entries := batch.GetADVEntries()
 				for _, entry := range entries {
-					err := segmentFileBatchAddADVEntry(creditBatch, debitBatch, entry)
+					err := segmentFileBatchAddADVEntry(creditBatch, debitBatch, cloneSegmentADVEntryDetail(entry))
 					if err != nil {
 						return err
 					}
@@ -1534,14 +1537,29 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 			switch bh.ServiceClassCode {
 			case MixedDebitsAndCredits:
 				cbh := createSegmentFileBatchHeader(CreditsOnly, bh)
-				creditBatch, _ = NewBatch(cbh)
+				creditBatch, err = NewBatch(cbh)
+				if err != nil {
+					// The SEC code is not supported. Return the error before the
+					// SetValidation calls, which panic on a nil batch.
+					return err
+				}
 
 				dbh := createSegmentFileBatchHeader(DebitsOnly, bh)
-				debitBatch, _ = NewBatch(dbh)
+				debitBatch, err = NewBatch(dbh)
+				if err != nil {
+					return err
+				}
+
+				// Keep the source batch's validation options, so that Create does not
+				// replace custom TraceNumbers in the copied entries.
+				if core := segmentBatchCore(batch); core != nil && core.validateOpts != nil {
+					creditBatch.SetValidation(core.validateOpts)
+					debitBatch.SetValidation(core.validateOpts)
+				}
 
 				entries := batch.GetEntries()
 				for _, entry := range entries {
-					err := segmentFileBatchAddEntry(creditBatch, debitBatch, entry)
+					err := segmentFileBatchAddEntry(creditBatch, debitBatch, cloneSegmentEntryDetail(entry))
 					if err != nil {
 						return err
 					}
@@ -1556,9 +1574,9 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 					debitFile.AddBatch(debitBatch)
 				}
 			case CreditsOnly:
-				creditFile.AddBatch(batch)
+				creditFile.AddBatch(cloneSegmentBatch(batch))
 			case DebitsOnly:
-				debitFile.AddBatch(batch)
+				debitFile.AddBatch(cloneSegmentBatch(batch))
 			}
 		}
 	}
@@ -1577,6 +1595,10 @@ func (f *File) segmentFileIATBatches(creditFile, debitFile *File) {
 
 			dbh := createSegmentFileIATBatchHeader(DebitsOnly, IATBh)
 			debitIATBatch := NewIATBatch(dbh)
+			if opts := iatb.validateOpts; opts != nil {
+				creditIATBatch.SetValidation(opts)
+				debitIATBatch.SetValidation(opts)
+			}
 
 			entries := iatb.GetEntries()
 			for _, IATEntry := range entries {
@@ -1585,12 +1607,12 @@ func (f *File) segmentFileIATBatches(creditFile, debitFile *File) {
 					SavingsCredit, SavingsReturnNOCCredit, SavingsPrenoteCredit, SavingsZeroDollarRemittanceCredit,
 					GLCredit, GLReturnNOCCredit, GLPrenoteCredit, GLZeroDollarRemittanceCredit,
 					LoanCredit, LoanReturnNOCCredit, LoanPrenoteCredit, LoanZeroDollarRemittanceCredit:
-					creditIATBatch.AddEntry(IATEntry)
+					creditIATBatch.AddEntry(cloneSegmentIATEntryDetail(IATEntry))
 				case CheckingDebit, CheckingReturnNOCDebit, CheckingPrenoteDebit, CheckingZeroDollarRemittanceDebit,
 					SavingsDebit, SavingsReturnNOCDebit, SavingsPrenoteDebit, SavingsZeroDollarRemittanceDebit,
 					GLDebit, GLReturnNOCDebit, GLPrenoteDebit, GLZeroDollarRemittanceDebit,
 					LoanDebit, LoanReturnNOCDebit:
-					debitIATBatch.AddEntry(IATEntry)
+					debitIATBatch.AddEntry(cloneSegmentIATEntryDetail(IATEntry))
 				}
 			}
 
@@ -1603,12 +1625,321 @@ func (f *File) segmentFileIATBatches(creditFile, debitFile *File) {
 				debitFile.AddIATBatch(debitIATBatch)
 			}
 		case CreditsOnly:
-			creditFile.AddIATBatch(iatb)
+			creditFile.AddIATBatch(cloneSegmentIATBatch(iatb))
 		case DebitsOnly:
-			debitFile.AddIATBatch(iatb)
+			debitFile.AddIATBatch(cloneSegmentIATBatch(iatb))
 		}
 	}
 
+}
+
+// cloneSegmentBatch returns a copy of a credits-only or debits-only batch for a
+// segmented file. The copy has the same concrete type as the source batch, and it
+// has its own BatchHeader, BatchControl and entries (including their addenda), so
+// that File.Create on the segmented file, which numbers batches and annotates line
+// numbers, does not change the source file. This also applies to a batch type that
+// wraps another Batcher.
+//
+// The copy shares the other values that the batch or a wrapper refers to, for
+// example ValidateOpts or values of the wrapper type. File.Create does not change
+// these values.
+func cloneSegmentBatch(batch Batcher) Batcher {
+	if isNilSegmentValue(reflect.ValueOf(batch)) {
+		return batch
+	}
+	cloned, ok := isolateSegmentValue(reflect.ValueOf(batch), make(map[segmentCloneKey]reflect.Value)).Interface().(Batcher)
+	if !ok {
+		return batch
+	}
+	return cloned
+}
+
+// segmentCloneKey identifies a copied pointer or slice. length is the length of a
+// slice, so that two slices with the same start and different lengths get
+// different copies.
+type segmentCloneKey struct {
+	typ    reflect.Type
+	ptr    uintptr
+	length int
+}
+
+func isNilSegmentValue(v reflect.Value) bool {
+	switch v.Kind() { //nolint:exhaustive
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return v.IsNil()
+	default:
+		return false
+	}
+}
+
+// segmentPointerValue returns the pointer that the pointer value v holds, also
+// when v is in an unexported field of a struct that is not addressable.
+func segmentPointerValue(v reflect.Value) unsafe.Pointer {
+	return v.UnsafePointer()
+}
+
+// segmentWritable returns a value for v that reflection can read and set, also
+// when v is, or is inside, an unexported field. A value that is not addressable
+// is returned unchanged.
+func segmentWritable(v reflect.Value) reflect.Value {
+	if !v.CanAddr() || (v.CanInterface() && v.CanSet()) {
+		return v
+	}
+	return reflect.NewAt(v.Type(), unsafe.Pointer(v.UnsafeAddr())).Elem()
+}
+
+var segmentBatcherType = reflect.TypeOf((*Batcher)(nil)).Elem()
+
+// segmentRecordTypes are the record types that File.Create and batch.Create can
+// change in a segmented file: batch headers, batch controls, entries and addenda.
+var segmentRecordTypes = map[reflect.Type]bool{
+	reflect.TypeOf(BatchHeader{}):         true,
+	reflect.TypeOf(BatchControl{}):        true,
+	reflect.TypeOf(ADVBatchControl{}):     true,
+	reflect.TypeOf(EntryDetail{}):         true,
+	reflect.TypeOf(ADVEntryDetail{}):      true,
+	reflect.TypeOf(Addenda02{}):           true,
+	reflect.TypeOf(Addenda05{}):           true,
+	reflect.TypeOf(Addenda98{}):           true,
+	reflect.TypeOf(Addenda98Refused{}):    true,
+	reflect.TypeOf(Addenda99{}):           true,
+	reflect.TypeOf(Addenda99Dishonored{}): true,
+	reflect.TypeOf(Addenda99Contested{}):  true,
+}
+
+// segmentKind says how isolateSegmentValue treats a type.
+type segmentKind int
+
+const (
+	segmentKindOther segmentKind = iota
+	segmentKindBatcher
+	segmentKindRecord
+)
+
+func kindOfSegmentType(t reflect.Type) segmentKind {
+	if t.Implements(segmentBatcherType) {
+		return segmentKindBatcher
+	}
+	if t.Kind() == reflect.Pointer {
+		if t.Elem().Implements(segmentBatcherType) {
+			return segmentKindBatcher
+		}
+		if segmentRecordTypes[t.Elem()] {
+			return segmentKindRecord
+		}
+	}
+	return segmentKindOther
+}
+
+// isolateSegmentValue returns a copy of v in which the Batcher containers and the
+// records are new objects. Other pointers, and maps, channels and functions, are
+// shared with v. seen maps each copied pointer and slice to its copy, so that
+// shared values stay shared in the copy and cycles do not repeat.
+func isolateSegmentValue(v reflect.Value, seen map[segmentCloneKey]reflect.Value) reflect.Value {
+	v = segmentWritable(v)
+	switch v.Kind() { //nolint:exhaustive
+	case reflect.Pointer:
+		if v.IsNil() || kindOfSegmentType(v.Type()) == segmentKindOther {
+			return v
+		}
+		key := segmentCloneKey{v.Type(), v.Pointer(), 0}
+		if cp, ok := seen[key]; ok {
+			return cp
+		}
+		cp := reflect.New(v.Type().Elem())
+		seen[key] = cp
+		cp.Elem().Set(isolateSegmentValue(v.Elem(), seen))
+		return cp
+	case reflect.Interface:
+		if v.IsNil() {
+			return v
+		}
+		elem := segmentWritable(v).Elem()
+		if kindOfSegmentType(elem.Type()) == segmentKindOther {
+			return v
+		}
+		cp := reflect.New(v.Type()).Elem()
+		segmentWritable(cp).Set(isolateSegmentValue(elem, seen))
+		return cp
+	case reflect.Slice:
+		if v.IsNil() || kindOfSegmentType(v.Type().Elem()) == segmentKindOther {
+			return v
+		}
+		key := segmentCloneKey{v.Type(), v.Pointer(), v.Len()}
+		if cp, ok := seen[key]; ok {
+			return cp
+		}
+		cp := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
+		seen[key] = cp
+		for i := 0; i < v.Len(); i++ {
+			cp.Index(i).Set(isolateSegmentValue(v.Index(i), seen))
+		}
+		return cp
+	case reflect.Array:
+		if kindOfSegmentType(v.Type().Elem()) == segmentKindOther {
+			return v
+		}
+		cp := reflect.New(v.Type()).Elem()
+		for i := 0; i < v.Len(); i++ {
+			cp.Index(i).Set(isolateSegmentValue(v.Index(i), seen))
+		}
+		return cp
+	case reflect.Struct:
+		// Copy the whole struct into new, addressable storage. The fields of the
+		// copy can then be read and set, also when v is not addressable.
+		cp := reflect.New(v.Type()).Elem()
+		cp.Set(v)
+		for i := 0; i < cp.NumField(); i++ {
+			f := segmentWritable(cp.Field(i))
+			switch f.Kind() { //nolint:exhaustive
+			case reflect.Pointer, reflect.Interface, reflect.Slice, reflect.Array, reflect.Struct:
+				f.Set(isolateSegmentValue(f, seen))
+			default:
+				// Scalar values, functions and maps are shared.
+			}
+		}
+		return cp
+	default:
+		return v
+	}
+}
+
+func clonePtr[T any](v *T) *T {
+	if v == nil {
+		return nil
+	}
+	cp := *v
+	return &cp
+}
+
+func cloneSegmentEntryDetail(entry *EntryDetail) *EntryDetail {
+	cp := clonePtr(entry)
+	if cp == nil {
+		return nil
+	}
+	cp.Addenda02 = clonePtr(entry.Addenda02)
+	if entry.Addenda05 != nil {
+		cp.Addenda05 = make([]*Addenda05, len(entry.Addenda05))
+		for i, a := range entry.Addenda05 {
+			cp.Addenda05[i] = clonePtr(a)
+		}
+	}
+	cp.Addenda98 = clonePtr(entry.Addenda98)
+	cp.Addenda98Refused = clonePtr(entry.Addenda98Refused)
+	cp.Addenda99 = clonePtr(entry.Addenda99)
+	cp.Addenda99Dishonored = clonePtr(entry.Addenda99Dishonored)
+	cp.Addenda99Contested = clonePtr(entry.Addenda99Contested)
+	return cp
+}
+
+// cloneSegmentIATBatch returns a copy of a credits-only or debits-only IAT batch
+// for a segmented file, with its own IATBatchHeader, BatchControl and entries
+// (including their addenda).
+func cloneSegmentIATBatch(iatBatch IATBatch) IATBatch {
+	cp := iatBatch
+	cp.Header = clonePtr(iatBatch.Header)
+	cp.Control = clonePtr(iatBatch.Control)
+	if iatBatch.Entries != nil {
+		entries := make([]*IATEntryDetail, len(iatBatch.Entries))
+		for i, entry := range iatBatch.Entries {
+			entries[i] = cloneSegmentIATEntryDetail(entry)
+		}
+		cp.Entries = entries
+	}
+	return cp
+}
+
+func cloneSegmentIATEntryDetail(entry *IATEntryDetail) *IATEntryDetail {
+	cp := clonePtr(entry)
+	if cp == nil {
+		return nil
+	}
+	cp.Addenda10 = clonePtr(entry.Addenda10)
+	cp.Addenda11 = clonePtr(entry.Addenda11)
+	cp.Addenda12 = clonePtr(entry.Addenda12)
+	cp.Addenda13 = clonePtr(entry.Addenda13)
+	cp.Addenda14 = clonePtr(entry.Addenda14)
+	cp.Addenda15 = clonePtr(entry.Addenda15)
+	cp.Addenda16 = clonePtr(entry.Addenda16)
+	if entry.Addenda17 != nil {
+		cp.Addenda17 = make([]*Addenda17, len(entry.Addenda17))
+		for i, a := range entry.Addenda17 {
+			cp.Addenda17[i] = clonePtr(a)
+		}
+	}
+	if entry.Addenda18 != nil {
+		cp.Addenda18 = make([]*Addenda18, len(entry.Addenda18))
+		for i, a := range entry.Addenda18 {
+			cp.Addenda18[i] = clonePtr(a)
+		}
+	}
+	cp.Addenda98 = clonePtr(entry.Addenda98)
+	cp.Addenda99 = clonePtr(entry.Addenda99)
+	return cp
+}
+
+func cloneSegmentADVEntryDetail(entry *ADVEntryDetail) *ADVEntryDetail {
+	cp := clonePtr(entry)
+	if cp == nil {
+		return nil
+	}
+	cp.Addenda99 = clonePtr(entry.Addenda99)
+	return cp
+}
+
+// segmentBatchCore returns the Batch that a Batcher uses, or nil. It finds the
+// Batch also when the Batcher is a wrapper with an embedded or unexported field.
+// If the Batcher stores more than one Batch, it returns the Batch whose header
+// is the header that the Batcher returns.
+func segmentBatchCore(batch Batcher) *Batch {
+	if isNilSegmentValue(reflect.ValueOf(batch)) {
+		return nil
+	}
+	var cores []*Batch
+	collectSegmentBatchCores(reflect.ValueOf(batch), 0, &cores)
+	header := batch.GetHeader()
+	for _, core := range cores {
+		if core.Header == header {
+			return core
+		}
+	}
+	if len(cores) > 0 {
+		return cores[0]
+	}
+	return nil
+}
+
+func collectSegmentBatchCores(v reflect.Value, depth int, cores *[]*Batch) {
+	if depth > 16 || isNilSegmentValue(v) {
+		return
+	}
+	v = segmentWritable(v)
+	switch v.Kind() { //nolint:exhaustive
+	case reflect.Pointer:
+		if v.Type() == reflect.TypeOf((*Batch)(nil)) {
+			if core := (*Batch)(segmentPointerValue(v)); core != nil {
+				*cores = append(*cores, core)
+			}
+			return
+		}
+		collectSegmentBatchCores(v.Elem(), depth+1, cores)
+	case reflect.Interface:
+		collectSegmentBatchCores(v.Elem(), depth+1, cores)
+	case reflect.Struct:
+		if v.Type() == reflect.TypeOf(Batch{}) {
+			if v.CanAddr() {
+				if core, ok := segmentWritable(v).Addr().Interface().(*Batch); ok {
+					*cores = append(*cores, core)
+				}
+			}
+			return
+		}
+		for i := 0; i < v.NumField(); i++ {
+			collectSegmentBatchCores(v.Field(i), depth+1, cores)
+		}
+	default:
+		// Other kinds do not contain a Batch.
+	}
 }
 
 // createSegmentFileBatchHeader adds BatchHeader data for a debit/credit Segment File
