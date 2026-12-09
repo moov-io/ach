@@ -123,3 +123,29 @@ func TestAddenda98Refused__OriginalChangeCode(t *testing.T) {
 		}
 	}
 }
+
+func TestIsRefusedChangeCode(t *testing.T) {
+	cases := []struct {
+		code string
+		want bool
+	}{
+		{"C61", true},
+		{"C62", true},
+		{"C63", true},
+		{"C64", true},
+		{"C65", true},
+		{"C66", true},
+		{"C67", true},
+		{"C68", true},
+		{"C69", true},
+		{"c65", true},
+		{"C01", false},
+		{"C05", false},
+		{"C60", false},
+		{"C70", false},
+		{"R01", false},
+	}
+	for _, tc := range cases {
+		require.Equal(t, tc.want, IsRefusedChangeCode(tc.code), "IsRefusedChangeCode(%q)", tc.code)
+	}
+}

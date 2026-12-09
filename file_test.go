@@ -3465,3 +3465,86 @@ func TestFileFromJSON_ADVOriginatorStatusCode(t *testing.T) {
 	require.Equal(t, 0, file.Batches[0].GetHeader().OriginatorStatusCode)
 	require.NoError(t, file.Validate())
 }
+
+func TestFileSegmentFileSingleSidedBatches(t *testing.T) {
+	cases := []struct {
+		name             string
+		serviceClassCode int
+		transactionCode  int
+		credit           bool
+	}{
+		{"credits only", CreditsOnly, CheckingCredit, true},
+		{"debits only", DebitsOnly, CheckingDebit, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bh := mockBatchPPDHeader()
+			bh.ServiceClassCode = tc.serviceClassCode
+			batch := NewBatchPPD(bh)
+			entry := mockPPDEntryDetail()
+			entry.TransactionCode = tc.transactionCode
+			batch.AddEntry(entry)
+			require.NoError(t, batch.Create())
+
+			file := NewFile().SetHeader(mockFileHeader())
+			file.AddBatch(batch)
+			require.NoError(t, file.Create())
+
+			creditFile, debitFile, err := file.SegmentFile(NewSegmentFileConfiguration())
+			require.NoError(t, err)
+
+			want, other := debitFile, creditFile
+			if tc.credit {
+				want, other = creditFile, debitFile
+			}
+			require.Len(t, other.Batches, 0)
+			require.Len(t, want.Batches, 1)
+			require.Equal(t, tc.serviceClassCode, want.Batches[0].GetHeader().ServiceClassCode)
+			entries := want.Batches[0].GetEntries()
+			require.Len(t, entries, 1)
+			require.Equal(t, tc.transactionCode, entries[0].TransactionCode)
+		})
+	}
+}
+
+func TestFileSegmentADVFileEveryTransactionCode(t *testing.T) {
+	cases := []struct {
+		code   int
+		credit bool
+	}{
+		{CreditForDebitsOriginated, true},
+		{CreditForCreditsReceived, true},
+		{CreditForCreditsRejected, true},
+		{CreditSummary, true},
+		{DebitForCreditsOriginated, false},
+		{DebitForDebitsReceived, false},
+		{DebitForDebitsRejectedBatches, false},
+		{DebitSummary, false},
+	}
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("%d", tc.code), func(t *testing.T) {
+			batch := NewBatchADV(mockBatchADVHeader())
+			entry := mockADVEntryDetail()
+			entry.TransactionCode = tc.code
+			batch.AddADVEntry(entry)
+			require.NoError(t, batch.Create())
+
+			file := NewFile().SetHeader(mockFileHeader())
+			file.AddBatch(batch)
+			require.NoError(t, file.Create())
+
+			creditFile, debitFile, err := file.SegmentFile(NewSegmentFileConfiguration())
+			require.NoError(t, err)
+
+			want, other := debitFile, creditFile
+			if tc.credit {
+				want, other = creditFile, debitFile
+			}
+			require.Len(t, other.Batches, 0)
+			require.Len(t, want.Batches, 1)
+			entries := want.Batches[0].GetADVEntries()
+			require.Len(t, entries, 1)
+			require.Equal(t, tc.code, entries[0].TransactionCode)
+		})
+	}
+}

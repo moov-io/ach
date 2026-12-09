@@ -486,3 +486,26 @@ func testBatchPOPMixedDebitsAndCredits(t testing.TB) {
 func TestBatchPOPMixedDebitsAndCredits(t *testing.T) {
 	testBatchPOPMixedDebitsAndCredits(t)
 }
+
+func TestBatchPOPAmountLimitBoundary(t *testing.T) {
+	cases := []struct {
+		amount int
+		valid  bool
+	}{
+		{2499999, true},
+		{2500000, true},
+		{2500001, false},
+	}
+	for _, tc := range cases {
+		batch := NewBatchPOP(mockBatchPOPHeader())
+		entry := mockPOPEntryDetail()
+		entry.Amount = tc.amount
+		batch.AddEntry(entry)
+		err := batch.Create()
+		if tc.valid {
+			require.NoError(t, err, "amount %d", tc.amount)
+		} else {
+			require.True(t, base.Match(err, NewErrBatchAmount(tc.amount, 2500000)), "amount %d: got %v", tc.amount, err)
+		}
+	}
+}

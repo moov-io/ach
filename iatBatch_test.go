@@ -19,6 +19,7 @@ package ach
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -2323,5 +2324,66 @@ func TestIATBatch__CalculateBatchAmounts(t *testing.T) {
 	}
 	for _, code := range debits {
 		check(t, code, 0, 100)
+	}
+}
+
+// The Entry Hash field holds 10 digits: the sum of the 8-digit RDFI routing
+// numbers, keeping only its 10 least significant digits.
+func TestIATBatch__CalculateEntryHashTenDigits(t *testing.T) {
+	cases := []struct {
+		entries int
+		want    int
+	}{
+		{1, 12104288},
+		{8, 96834304},
+		{9, 108938592},
+		{10, 121042880},
+		{100, 1210428800},
+		{1000, 2104288000},
+	}
+	for _, tc := range cases {
+		t.Run(fmt.Sprintf("%d entries", tc.entries), func(t *testing.T) {
+			batch := NewIATBatch(mockIATBatchHeaderFF())
+			for i := 0; i < tc.entries; i++ {
+				entry := mockIATEntryDetail()
+				entry.SetRDFI("121042882")
+				batch.AddEntry(entry)
+			}
+			require.Equal(t, tc.want, batch.calculateEntryHash())
+		})
+	}
+}
+
+func TestIATBatch__IsCategoryMixes(t *testing.T) {
+	cases := []struct {
+		first, later string
+		wantErr      bool
+	}{
+		{CategoryForward, CategoryForward, false},
+		{CategoryForward, CategoryNOC, false},
+		{CategoryForward, CategoryReturn, true},
+		{CategoryReturn, CategoryReturn, false},
+		{CategoryReturn, CategoryNOC, false},
+		{CategoryReturn, CategoryForward, true},
+		{CategoryNOC, CategoryNOC, false},
+		{CategoryNOC, CategoryForward, true},
+		{CategoryNOC, CategoryReturn, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.first+"-"+tc.later, func(t *testing.T) {
+			batch := NewIATBatch(mockIATBatchHeaderFF())
+			for _, category := range []string{tc.first, tc.later} {
+				entry := mockIATEntryDetail()
+				entry.Category = category
+				batch.AddEntry(entry)
+			}
+
+			err := batch.isCategory()
+			if tc.wantErr {
+				require.ErrorContains(t, err, "Category")
+			} else {
+				require.NoError(t, err)
+			}
+		})
 	}
 }

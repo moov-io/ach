@@ -128,7 +128,7 @@ func readValidateOpts(request *http.Request) (io.ReadCloser, *ach.ValidateOpts, 
 
 		yes, err := strconv.ParseBool(input)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s is an invalid boolean: %v", name, err)
+			return nil, nil, badRequest(fmt.Errorf("%s is an invalid boolean: %v", name, err))
 		}
 		switch name {
 		case skipAll:

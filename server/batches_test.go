@@ -75,7 +75,7 @@ func TestFiles__decodeCreateBatchRequest(t *testing.T) {
 	handler.ServeHTTP(w, req)
 	w.Flush()
 
-	if w.Code != http.StatusInternalServerError {
+	if w.Code != http.StatusBadRequest {
 		t.Errorf("bogus HTTP status code: %d: %s", w.Code, w.Body.String())
 	}
 }

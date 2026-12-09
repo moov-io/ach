@@ -147,3 +147,25 @@ func TestAddenda99Contested__R77Accepted(t *testing.T) {
 	require.NoError(t, addenda99.Validate())
 	require.True(t, IsContestedReturnCode("R77"))
 }
+
+func TestAddenda99__SetContestedAddendaInformation(t *testing.T) {
+	addenda99 := NewAddenda99()
+	addenda99.ReturnCode = "R71"
+	addenda99.OriginalTrace = "059999990000301"
+	addenda99.DateOfDeath = "000167"
+	addenda99.OriginalDFI = "12391871"
+	addenda99.SetContestedAddendaInformation("164", "779999990000301", "165", "R01", "889999990000301", "166", "67")
+	addenda99.TraceNumber = "123918710000001"
+
+	require.Equal(t, "1647799999900003011650188999999000030116667 ", addenda99.AddendaInformation)
+
+	contested := NewAddenda99Contested()
+	contested.Parse(addenda99.String())
+	require.Equal(t, "164", contested.OriginalSettlementDate)
+	require.Equal(t, "779999990000301", contested.ReturnTraceNumber)
+	require.Equal(t, "165", contested.ReturnSettlementDate)
+	require.Equal(t, "01", contested.ReturnReasonCode)
+	require.Equal(t, "889999990000301", contested.DishonoredReturnTraceNumber)
+	require.Equal(t, "166", contested.DishonoredReturnSettlementDate)
+	require.Equal(t, "67", contested.DishonoredReturnReasonCode)
+}

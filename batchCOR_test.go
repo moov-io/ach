@@ -18,9 +18,11 @@
 package ach
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/moov-io/base"
+	"github.com/stretchr/testify/require"
 )
 
 // mockBatchCORHeader creates a COR BatchHeader
@@ -405,5 +407,30 @@ func TestBatchCORAutomatedAccountingAdvices(t *testing.T) {
 	err := mockBatch.Create()
 	if !base.Match(err, ErrTransactionCode) {
 		t.Errorf("%T: %s", err, err)
+	}
+}
+
+func TestBatchCORInvalidEntriesForwardCodes(t *testing.T) {
+	codes := []int{
+		CheckingCredit, CheckingDebit, CheckingPrenoteCredit, CheckingPrenoteDebit,
+		CheckingZeroDollarRemittanceCredit, CheckingZeroDollarRemittanceDebit,
+		SavingsCredit, SavingsDebit, SavingsPrenoteCredit, SavingsPrenoteDebit,
+		SavingsZeroDollarRemittanceCredit, SavingsZeroDollarRemittanceDebit,
+		GLCredit, GLDebit, GLPrenoteCredit, GLPrenoteDebit, GLZeroDollarRemittanceCredit,
+		GLZeroDollarRemittanceDebit, LoanCredit, LoanDebit, LoanPrenoteCredit,
+		LoanZeroDollarRemittanceCredit,
+	}
+	for _, code := range codes {
+		batch := mockBatchCOR(t)
+		batch.GetEntries()[0].TransactionCode = code
+
+		found := false
+		for _, inv := range batch.InvalidEntries() {
+			if errors.Is(inv.Error, ErrBatchTransactionCode) {
+				found = true
+				break
+			}
+		}
+		require.True(t, found, "transaction code %d: expected ErrBatchTransactionCode from COR InvalidEntries", code)
 	}
 }
