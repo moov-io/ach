@@ -1242,35 +1242,46 @@ func (batch *Batch) allowsZeroDollarRemittance(code int) bool {
 
 // ValidTranCodeForServiceClassCode validates a TransactionCode is valid for a ServiceClassCode
 func (batch *Batch) ValidTranCodeForServiceClassCode(entry *EntryDetail) error {
-	// ADV should use ADVEntryDetail
-	switch entry.TransactionCode {
-	case CreditForDebitsOriginated, CreditForCreditsReceived, CreditForCreditsRejected, CreditSummary,
-		DebitForCreditsOriginated, DebitForDebitsReceived, DebitForDebitsRejectedBatches, DebitSummary:
-		return batch.Error("TransactionCode", ErrBatchTransactionCode, entry.TransactionCode)
-	}
-
-	if entry.validateOpts != nil && entry.validateOpts.CheckTransactionCode != nil {
-		// We're unable to validate the ServiceClassCode with custom TransactionCode validation.
-		return nil
-	}
-
-	switch batch.Header.ServiceClassCode {
-	case AutomatedAccountingAdvices:
-		return batch.Error("ServiceClassCode", ErrBatchServiceClassCode, batch.Header.ServiceClassCode)
-
-	case MixedDebitsAndCredits:
-		return nil
-
-	case CreditsOnly:
-		if entry.CreditOrDebit() != "C" {
-			return batch.Error("TransactionCode", NewErrBatchServiceClassTranCode(batch.Header.ServiceClassCode, entry.TransactionCode))
-		}
-	case DebitsOnly:
-		if entry.CreditOrDebit() != "D" {
-			return batch.Error("TransactionCode", NewErrBatchServiceClassTranCode(batch.Header.ServiceClassCode, entry.TransactionCode))
-		}
+	field, value, err := checkTranCodeForServiceClassCode(batch.Header.ServiceClassCode, entry.TransactionCode, entry.validateOpts)
+	if err != nil {
+		return batch.Error(field, err, value)
 	}
 	return nil
+}
+
+// checkTranCodeForServiceClassCode checks that an entry with transactionCode can be in a batch with
+// serviceClassCode. Batch and IATBatch both use it. If it can't, it returns the name and value of the
+// field at fault along with the error, for the batch's Error method.
+func checkTranCodeForServiceClassCode(serviceClassCode, transactionCode int, opts *ValidateOpts) (string, interface{}, error) {
+	// ADV should use ADVEntryDetail
+	switch transactionCode {
+	case CreditForDebitsOriginated, CreditForCreditsReceived, CreditForCreditsRejected, CreditSummary,
+		DebitForCreditsOriginated, DebitForDebitsReceived, DebitForDebitsRejectedBatches, DebitSummary:
+		return "TransactionCode", transactionCode, ErrBatchTransactionCode
+	}
+
+	if opts != nil && opts.CheckTransactionCode != nil {
+		// We're unable to validate the ServiceClassCode with custom TransactionCode validation.
+		return "", nil, nil
+	}
+
+	switch serviceClassCode {
+	case AutomatedAccountingAdvices:
+		return "ServiceClassCode", serviceClassCode, ErrBatchServiceClassCode
+
+	case MixedDebitsAndCredits:
+		return "", nil, nil
+
+	case CreditsOnly:
+		if creditOrDebit(transactionCode) != "C" {
+			return "TransactionCode", nil, NewErrBatchServiceClassTranCode(serviceClassCode, transactionCode)
+		}
+	case DebitsOnly:
+		if creditOrDebit(transactionCode) != "D" {
+			return "TransactionCode", nil, NewErrBatchServiceClassTranCode(serviceClassCode, transactionCode)
+		}
+	}
+	return "", nil, nil
 }
 
 // Equal returns true only if two Batch (or any Batcher) objects are equal. Equality is determined by

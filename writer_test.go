@@ -182,6 +182,7 @@ func testIATWrite(t testing.TB) {
 
 	iatBatch2 := IATBatch{}
 	iatBatch2.SetHeader(mockIATBatchHeaderFF())
+	iatBatch2.GetHeader().ServiceClassCode = DebitsOnly
 	iatBatch2.AddEntry(mockIATEntryDetail())
 	iatBatch2.GetEntries()[0].TransactionCode = CheckingDebit
 	iatBatch2.GetEntries()[0].Amount = 2000
@@ -280,6 +281,7 @@ func testPPDIATWrite(t testing.TB) {
 
 	iatBatch2 := IATBatch{}
 	iatBatch2.SetHeader(mockIATBatchHeaderFF())
+	iatBatch2.GetHeader().ServiceClassCode = DebitsOnly
 	iatBatch2.AddEntry(mockIATEntryDetail())
 	iatBatch2.GetEntries()[0].TransactionCode = CheckingDebit
 	iatBatch2.GetEntries()[0].Amount = 2000

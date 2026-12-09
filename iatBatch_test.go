@@ -1267,6 +1267,103 @@ func BenchmarkIATBatchValidate(b *testing.B) {
 
 }
 
+func TestIATBatch__ValidTranCodeForServiceClassCode(t *testing.T) {
+	cases := []struct {
+		serviceClassCode int
+		transactionCode  int
+		valid            bool
+	}{
+		{CreditsOnly, CheckingCredit, true},
+		{CreditsOnly, CheckingDebit, false},
+		{CreditsOnly, CheckingPrenoteDebit, false},
+		{CreditsOnly, CheckingZeroDollarRemittanceDebit, false},
+		{DebitsOnly, CheckingDebit, true},
+		{DebitsOnly, CheckingCredit, false},
+		{DebitsOnly, CheckingPrenoteCredit, false},
+		{DebitsOnly, CheckingZeroDollarRemittanceCredit, false},
+		{MixedDebitsAndCredits, CheckingCredit, true},
+		{MixedDebitsAndCredits, CheckingDebit, true},
+		{MixedDebitsAndCredits, CheckingReturnNOCCredit, true},
+		{MixedDebitsAndCredits, CheckingReturnNOCDebit, true},
+	}
+	for _, tc := range cases {
+		batch := mockIATBatch(t)
+		batch.GetHeader().ServiceClassCode = tc.serviceClassCode
+		batch.GetEntries()[0].TransactionCode = tc.transactionCode
+
+		err := batch.Create()
+		if tc.valid {
+			require.NoError(t, err, "service class %d, transaction code %d", tc.serviceClassCode, tc.transactionCode)
+		} else {
+			requireServiceClassTranCodeError(t, err, tc.serviceClassCode, tc.transactionCode)
+		}
+	}
+
+	t.Run("custom transaction codes", func(t *testing.T) {
+		batch := mockIATBatch(t)
+		batch.GetEntries()[0].TransactionCode = CheckingDebit
+		batch.GetEntries()[0].SetValidation(&ValidateOpts{
+			CheckTransactionCode: func(code int) error { return nil },
+		})
+		require.NoError(t, batch.Create())
+
+		// ADV transaction codes are rejected before the custom validation is considered
+		batch.GetEntries()[0].TransactionCode = CreditForDebitsOriginated
+		err := batch.Create()
+		require.ErrorIs(t, err, ErrBatchTransactionCode)
+	})
+}
+
+// TestIATBatch__ServiceClassCodeInFile checks that a file holding an IAT batch whose entries don't
+// match its service class code is rejected when it's validated, written or read from JSON.
+func TestIATBatch__ServiceClassCodeInFile(t *testing.T) {
+	cases := []struct {
+		serviceClassCode int
+		transactionCode  int
+	}{
+		{CreditsOnly, CheckingDebit},
+		{DebitsOnly, CheckingCredit},
+		{DebitsOnly, CheckingPrenoteCredit},
+	}
+	for _, tc := range cases {
+		batch := mockIATBatch(t)
+		batch.GetHeader().ServiceClassCode = tc.serviceClassCode
+		batch.GetEntries()[0].TransactionCode = tc.transactionCode
+		if tc.transactionCode == CheckingPrenoteCredit {
+			batch.GetEntries()[0].Amount = 0
+		}
+		require.NoError(t, batch.build())
+
+		file := NewFile().SetHeader(mockFileHeader())
+		file.AddIATBatch(batch)
+		require.NoError(t, file.Create())
+
+		requireServiceClassTranCodeError(t, file.Validate(), tc.serviceClassCode, tc.transactionCode)
+
+		var buf strings.Builder
+		err := NewWriter(&buf).Write(file)
+		requireServiceClassTranCodeError(t, err, tc.serviceClassCode, tc.transactionCode)
+
+		bs, err := json.Marshal(file)
+		require.NoError(t, err)
+		_, err = FileFromJSON(bs)
+		requireServiceClassTranCodeError(t, err, tc.serviceClassCode, tc.transactionCode)
+
+		// Custom transaction code validation skips the check, as it does for domestic batches
+		_, err = FileFromJSONWith(bs, &ValidateOpts{
+			CheckTransactionCode: func(code int) error { return nil },
+		})
+		require.NoError(t, err)
+	}
+}
+
+func requireServiceClassTranCodeError(t *testing.T, err error, serviceClassCode, transactionCode int) {
+	t.Helper()
+
+	require.Error(t, err, "service class %d, transaction code %d", serviceClassCode, transactionCode)
+	require.ErrorContains(t, err, NewErrBatchServiceClassTranCode(serviceClassCode, transactionCode).Error())
+}
+
 // testIATBatchEntryAddendum validates IATBatch EntryAddendum error
 func testIATBatchEntryAddendum(t testing.TB) {
 	file := NewFile().SetHeader(mockFileHeader())
