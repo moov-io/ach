@@ -491,7 +491,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ValidateFileResponse'
         '400':
-          description: Validation failed. Check response for errors
+          description: Validation failed, or a query parameter is not a valid boolean. Check response for errors
     post:
       tags: ['ACH Files']
       summary: Validate File (Custom)
@@ -525,7 +525,7 @@ paths:
               schema:
                 $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
         '400':
-          description: Validation failed. Check response for errors
+          description: Validation failed, or a query parameter is not a valid boolean. Check response for errors
   /files/{fileID}/balance:
     post:
       tags: ['ACH Files']
