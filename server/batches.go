@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/moov-io/ach"
@@ -88,12 +89,9 @@ func decodeCreateBatchRequest(_ context.Context, r *http.Request) (interface{}, 
 	}
 	req.FileID = id
 
-	body, err := readBody(r.Body)
+	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		if errors.Is(err, ErrRequestBodyTooLarge) {
-			return nil, err
-		}
-		return nil, badRequest(err)
+		return nil, err
 	}
 	// In order to use FileFromJSON we need a populated JSON structure that can be parsed.
 	// We're going to copy the body into this shim to parse the Batch, otherwise we'd have

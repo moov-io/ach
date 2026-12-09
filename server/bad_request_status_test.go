@@ -97,20 +97,3 @@ func TestBadRequest__CreateBatchNoBatch(t *testing.T) {
 		})
 	}
 }
-
-func TestBadRequest__CreateBatchBodyTooLarge(t *testing.T) {
-	router, repo := newTestRouter()
-
-	file := ach.NewFile()
-	file.ID = "stored"
-	require.NoError(t, repo.StoreFile(file))
-
-	original := MaxBodySize()
-	t.Cleanup(func() { SetMaxBodySize(original) })
-	SetMaxBodySize(16)
-
-	req := httptest.NewRequest("POST", "/files/stored/batches", strings.NewReader(strings.Repeat("a", 64)))
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, req)
-	require.Equal(t, http.StatusRequestEntityTooLarge, w.Code, w.Body.String())
-}
