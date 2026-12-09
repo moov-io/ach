@@ -647,3 +647,18 @@ func TestDiffCLI_mask(t *testing.T) {
 	require.Contains(t, text, "ALICE CHANGED")
 	require.NotContains(t, text, "4401239999")
 }
+
+func TestBatchControlColsTotals(t *testing.T) {
+	left := &ach.BatchControl{TotalDebitEntryDollarAmount: 100, TotalCreditEntryDollarAmount: 200}
+	right := &ach.BatchControl{TotalDebitEntryDollarAmount: 150, TotalCreditEntryDollarAmount: 300}
+
+	got := map[string]col{}
+	for _, c := range batchControlCols(left, right) {
+		got[c.name] = c
+	}
+
+	require.Equal(t, "100", got["TotalDebits"].left)
+	require.Equal(t, "150", got["TotalDebits"].right)
+	require.Equal(t, "200", got["TotalCredits"].left)
+	require.Equal(t, "300", got["TotalCredits"].right)
+}
