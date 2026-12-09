@@ -190,6 +190,15 @@ The JSON representation includes the `ValidateOpts` if specified on the `*ach.Fi
 
 The ACH HTTP server can accept `ValidateOpts` when [Validating a file](https://moov-io.github.io/ach/api/#get-/files/{fileID}/validate). This will leverage the above one-off validation methods and return any errors.
 
+The validate endpoint also accepts `validateTotals=true`. It runs `File.ValidateTotals` on the stored file after the other checks, and it still runs when `skipAll=true`. To check only file and batch balancing, upload the file in Nacha format and call:
+
+```
+curl "http://localhost:8080/files/<id>/validate?skipAll=true&validateTotals=true"
+```
+
+A file created from JSON has its control records recalculated when it is read, so its totals always balance.
+Like the rest of the validate endpoint, the entry/addenda count checks follow any `unequalAddendaCounts` option the file was uploaded with.
+
 **Create a file**
 ```
 curl -X POST --data-binary @test/testdata/ppd-debit.ach http://localhost:8080/files/create
