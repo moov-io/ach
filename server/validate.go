@@ -69,7 +69,7 @@ func readValidateTotals(request *http.Request) (bool, error) {
 	}
 	yes, err := strconv.ParseBool(input)
 	if err != nil {
-		return false, fmt.Errorf("%s is an invalid boolean: %v", validateTotals, err)
+		return false, badRequest(fmt.Errorf("%s is an invalid boolean: %v", validateTotals, err))
 	}
 	return yes, nil
 }

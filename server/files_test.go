@@ -575,7 +575,7 @@ func TestFiles__validateFileEndpoint_ValidateTotals(t *testing.T) {
 
 	router := mux.NewRouter()
 	router.Methods("GET").Path("/files/{id}/validate").Handler(
-		httptransport.NewServer(validateFileEndpoint(svc, logger), decodeValidateFileRequest, encodeResponse),
+		httptransport.NewServer(validateFileEndpoint(svc, logger), decodeValidateFileRequest, encodeResponse, httptransport.ServerErrorEncoder(encodeError)),
 	)
 
 	cases := []struct {
@@ -618,11 +618,29 @@ func TestFiles__validateFileEndpoint_ValidateTotals(t *testing.T) {
 			expectedBody: "calculated 100000001 is out-of-balance with batch control 100000000",
 		},
 		{
-			name:         "invalid boolean",
+			name:         "invalid boolean returns 400",
 			fileID:       "balanced",
 			query:        "validateTotals=maybe",
-			expectedCode: http.StatusInternalServerError,
+			expectedCode: http.StatusBadRequest,
 			expectedBody: "validateTotals is an invalid boolean",
+		},
+		{
+			name:         "validateTotals=true checks a balanced file",
+			fileID:       "balanced",
+			query:        "validateTotals=true",
+			expectedCode: http.StatusOK,
+		},
+		{
+			name:         "validateTotals=false does not check totals",
+			fileID:       "balanced",
+			query:        "validateTotals=false",
+			expectedCode: http.StatusOK,
+		},
+		{
+			name:         "no validateTotals on a balanced file passes",
+			fileID:       "balanced",
+			query:        "",
+			expectedCode: http.StatusOK,
 		},
 	}
 	for _, tc := range cases {
