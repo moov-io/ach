@@ -401,6 +401,14 @@ func (addenda98 *Addenda98) ParseCorrectedData(options ...correctedDataOption) *
 			out.RoutingNumber = data[:9]
 
 			parts = strings.Fields(data[9:])
+
+			// A 17 character DFI Account Number fills positions 10-26, so nothing
+			// separates it from the Transaction Code in positions 27-28.
+			if len(parts) == 1 && n >= 28 && parts[0] == data[9:28] {
+				if _, err := strconv.Atoi(parts[0][17:]); err == nil {
+					parts = []string{parts[0][:17], parts[0][17:]}
+				}
+			}
 		}
 		// Return nothing if we have extra data
 		if len(parts) > 2 && !conf.ReturnPartialData {

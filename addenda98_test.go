@@ -449,6 +449,16 @@ func TestCorrectedData__ParseCorrectedData(t *testing.T) {
 			},
 		},
 		{
+			// a 17 character account number leaves no space before the transaction code
+			changeCode:    "C07",
+			correctedData: "98765432012345678901234567" + "22",
+			expected: &CorrectedData{
+				RoutingNumber:   "987654320",
+				AccountNumber:   "12345678901234567",
+				TransactionCode: 22,
+			},
+		},
+		{
 			changeCode:    "C07",
 			correctedData: "1234",
 			expected:      nil,
@@ -505,6 +515,28 @@ func TestCorrectedData__ParseCorrectedData(t *testing.T) {
 		})
 	}
 
+}
+
+func TestCorrectedData__C07FullLengthAccountNumber(t *testing.T) {
+	// Nacha Appendix Five: for C07 the routing number is in positions 1-9 of the
+	// Corrected Data, the DFI Account Number in 10-26 and the Transaction Code in 27-28.
+	line := "798C07121042880000001      12104288" +
+		"231380104" + "12345678901234567" + "32" + " " +
+		strings.Repeat(" ", 15) + "091000010000001"
+	require.Len(t, line, 94)
+
+	addenda98 := NewAddenda98()
+	addenda98.Parse(line)
+	require.NoError(t, addenda98.Validate())
+	require.Equal(t, line, addenda98.String())
+
+	data := addenda98.ParseCorrectedData()
+	require.NotNil(t, data)
+	require.Equal(t, CorrectedData{
+		RoutingNumber:   "231380104",
+		AccountNumber:   "12345678901234567",
+		TransactionCode: 32,
+	}, *data)
 }
 
 func TestCorrectedData__WriteCorrectionData(t *testing.T) {
