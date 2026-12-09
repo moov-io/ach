@@ -920,11 +920,12 @@ components:
       description: Optional parameter to disable all validation checks for a File
       schema:
         type: boolean
-    ValidateTotals:
+        ValidateTotals:
       name: validateTotals
       in: query
       description: |
         Optional parameter to also compare the stored file and batch control records (batch and entry/addenda counts, entry hashes, and debit and credit totals) against values calculated from the entries. These checks run even when skipAll is true, so skipAll=true&validateTotals=true checks only balancing. Files created from JSON have their control records recalculated, so this is most useful for files uploaded in Nacha format.
+        Like the rest of the validate endpoint, the entry/addenda count checks follow any unequalAddendaCounts option the file was uploaded with.
       schema:
         type: boolean
     RequireABAOrigin:
