@@ -197,6 +197,7 @@ curl "http://localhost:8080/files/<id>/validate?skipAll=true&validateTotals=true
 ```
 
 A file created from JSON has its control records recalculated when it is read, so its totals always balance.
+Like the rest of the validate endpoint, the entry/addenda count checks follow any `unequalAddendaCounts` option the file was uploaded with.
 
 **Create a file**
 ```
