@@ -522,7 +522,7 @@ func TestFiles__validateFileEndpoint(t *testing.T) {
 	req := httptest.NewRequest("GET", fmt.Sprintf("/files/%s/validate", file.ID), strings.NewReader(rawBody))
 
 	router := mux.NewRouter()
-	router.Methods("GET").Path("/files/{id}/validate").Handler(
+	router.Methods("GET", "POST").Path("/files/{id}/validate").Handler(
 		httptransport.NewServer(validateFileEndpoint(svc, logger), decodeValidateFileRequest, encodeResponse),
 	)
 
@@ -574,12 +574,13 @@ func TestFiles__validateFileEndpoint_ValidateTotals(t *testing.T) {
 	storeRaw(t, "wrong-entry-amount", wrongEntryAmount)
 
 	router := mux.NewRouter()
-	router.Methods("GET").Path("/files/{id}/validate").Handler(
+	router.Methods("GET", "POST").Path("/files/{id}/validate").Handler(
 		httptransport.NewServer(validateFileEndpoint(svc, logger), decodeValidateFileRequest, encodeResponse, httptransport.ServerErrorEncoder(encodeError)),
 	)
 
 	cases := []struct {
 		name         string
+		method       string
 		fileID       string
 		query        string
 		expectedCode int
@@ -625,28 +626,36 @@ func TestFiles__validateFileEndpoint_ValidateTotals(t *testing.T) {
 			expectedBody: "validateTotals is an invalid boolean",
 		},
 		{
-			name:         "validateTotals=true checks a balanced file",
-			fileID:       "balanced",
-			query:        "validateTotals=true",
-			expectedCode: http.StatusOK,
+			name:         "POST validateTotals=true fails a wrong file with skipAll",
+			method:       "POST",
+			fileID:       "wrong-batch-count",
+			query:        "skipAll=true&validateTotals=true",
+			expectedCode: http.StatusBadRequest,
+			expectedBody: "BatchCount calculated 1 is out-of-balance with file control 2",
 		},
 		{
-			name:         "validateTotals=false does not check totals",
+			name:         "POST invalid boolean returns 400",
+			method:       "POST",
 			fileID:       "balanced",
-			query:        "validateTotals=false",
-			expectedCode: http.StatusOK,
+			query:        "validateTotals=maybe",
+			expectedCode: http.StatusBadRequest,
+			expectedBody: "validateTotals is an invalid boolean",
 		},
 		{
-			name:         "no validateTotals on a balanced file passes",
-			fileID:       "balanced",
-			query:        "",
+			name:         "empty validateTotals does not check totals",
+			fileID:       "wrong-batch-count",
+			query:        "skipAll=true&validateTotals=",
 			expectedCode: http.StatusOK,
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			req := httptest.NewRequest("GET", fmt.Sprintf("/files/%s/validate?%s", tc.fileID, tc.query), nil)
+			method := tc.method
+			if method == "" {
+				method = "GET"
+			}
+			req := httptest.NewRequest(method, fmt.Sprintf("/files/%s/validate?%s", tc.fileID, tc.query), nil)
 			router.ServeHTTP(w, req)
 			w.Flush()
 
