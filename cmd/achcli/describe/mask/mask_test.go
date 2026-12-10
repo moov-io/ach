@@ -5,6 +5,7 @@
 package mask
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/moov-io/ach"
@@ -64,4 +65,18 @@ func TestMaskIdentification(t *testing.T) {
 	}
 	require.Equal(t, "**c123", Number(ed.IdentificationNumber))
 	require.Equal(t, "**c123         ", Number(ed.IdentificationNumberField()))
+}
+
+func TestMaskFileIATNames(t *testing.T) {
+	read := func() *ach.File {
+		file, err := ach.ReadFile(filepath.Join("..", "..", "..", "..", "test", "testdata", "20180713-IAT.ach"))
+		require.NoError(t, err)
+		return file
+	}
+
+	out := File(read(), Options{MaskNames: true})
+	require.Equal(t, "*** En*********", out.IATBatches[0].Entries[0].Addenda10.Name)
+
+	out = File(read(), Options{MaskAccountNumbers: true})
+	require.Equal(t, "BEK Enterprises", out.IATBatches[0].Entries[0].Addenda10.Name)
 }
