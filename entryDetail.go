@@ -679,7 +679,7 @@ func (ed *EntryDetail) ProcessControlField() string {
 
 // ItemResearchNumber getter for TRC Item Research Number characters 7-22 of underlying IndividualName
 func (ed *EntryDetail) ItemResearchNumber() string {
-	return ed.parseStringField(readRunes(7, 16, ed.IndividualName))
+	return ed.parseStringField(readRunes(6, 16, ed.IndividualName))
 }
 
 // ItemTypeIndicator getter for TRC Item Type Indicator which is underlying Discretionary Data

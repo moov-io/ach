@@ -18,6 +18,7 @@
 package ach
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/moov-io/base"
@@ -411,6 +412,30 @@ func TestBatchXCKItemResearchNumber(t *testing.T) {
 	if !base.Match(err, ErrFieldRequired) {
 		t.Errorf("%T: %s", err, err)
 	}
+}
+
+// TestBatchXCK__ItemResearchNumberField reads the Item Research Number from positions 61-76
+// of the Entry Detail Record, right after the six character Process Control Field.
+func TestBatchXCK__ItemResearchNumberField(t *testing.T) {
+	t.Run("read", func(t *testing.T) {
+		file, err := ReadFile(filepath.Join("test", "ach-xck-read", "xck-debit.ach"))
+		require.NoError(t, err)
+
+		entry := file.Batches[0].GetEntries()[0]
+		require.Equal(t, "CHECK1", entry.ProcessControlField())
+		require.Equal(t, "182726", entry.ItemResearchNumber())
+	})
+
+	t.Run("one character", func(t *testing.T) {
+		entry := mockXCKEntryDetail()
+		entry.SetProcessControlField("CHECK1")
+		entry.SetItemResearchNumber("7")
+
+		mockBatch := NewBatchXCK(mockBatchXCKHeader())
+		mockBatch.AddEntry(entry)
+		require.NoError(t, mockBatch.Create())
+		require.Equal(t, "7", entry.ItemResearchNumber())
+	})
 }
 
 // TestBatchXCKAmount validates BatchXCK create for an invalid Amount
