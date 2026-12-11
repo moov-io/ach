@@ -131,6 +131,11 @@ func main() {
 		fmt.Printf("Fixed file: %s\n", newpath)
 
 	case *flagReformat != "" && len(args) == 1:
+		// The reformatted file carries every value in full, so don't let it pass as masked.
+		if maskOptions() != (mask.Options{}) {
+			fmt.Println("ERROR: -reformat cannot be combined with -mask flags")
+			os.Exit(1)
+		}
 		if err := reformat(*flagReformat, args[0], validateOpts); err != nil {
 			fmt.Printf("ERROR: %v\n", err)
 			os.Exit(1)
