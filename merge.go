@@ -871,7 +871,7 @@ func pickOutFile(fh FileHeader, file *outFile) *outFile {
 // and doesn't contain the TraceNumber from entry.
 func findOutBatch(bh *BatchHeader, batches []*batch, entry *EntryDetail) *batch {
 	for i := range batches {
-		if batches[i].header.Equal(bh) {
+		if batches[i].header.Equal(bh) && sameMergeHeaderFields(&batches[i].header, bh) {
 			// Make sure this batch doesn't contain the TraceNumber already
 			var found bool
 			if entry != nil {
@@ -883,6 +883,15 @@ func findOutBatch(bh *BatchHeader, batches []*batch, entry *EntryDetail) *batch 
 		}
 	}
 	return nil
+}
+
+// sameMergeHeaderFields compares the BatchHeader fields which Equal ignores, but which
+// would be lost if the entries of two batches were merged under one header.
+func sameMergeHeaderFields(a, b *BatchHeader) bool {
+	return a.CompanyDiscretionaryDataField() == b.CompanyDiscretionaryDataField() &&
+		a.CompanyDescriptiveDateField() == b.CompanyDescriptiveDateField() &&
+		a.SettlementDateField() == b.SettlementDateField() &&
+		a.OriginatorStatusCode == b.OriginatorStatusCode
 }
 
 // findOutIATBatch searches an array of IAT batches for one whose IATBatchHeader matches bh
