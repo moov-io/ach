@@ -129,6 +129,9 @@ func File(file *ach.File, options Options) *ach.File {
 			if options.MaskAccountNumbers {
 				entries[e].DFIAccountNumber = Number(entries[e].DFIAccountNumberField())
 			}
+			if options.MaskNames && entries[e].Addenda10 != nil {
+				entries[e].Addenda10.Name = Name(entries[e].Addenda10.Name)
+			}
 
 			batch.AddEntry(entries[e])
 		}
