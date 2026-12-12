@@ -103,6 +103,44 @@ func TestMergeDir_WithFS(t *testing.T) {
 	require.Len(t, merged, 1)
 }
 
+func TestMergeDir_WithFS_EmptyDirectories(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "incoming", "empty"), 0755))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "outgoing"), 0755))
+
+	src, err := os.Open(filepath.Join("test", "testdata", "ppd-debit.ach"))
+	require.NoError(t, err)
+	t.Cleanup(func() { src.Close() })
+
+	dst, err := os.Create(filepath.Join(dir, "incoming", "input.ach"))
+	require.NoError(t, err)
+	_, err = io.Copy(dst, src)
+	require.NoError(t, err)
+	require.NoError(t, dst.Close())
+
+	// Run from a directory that holds a file MergeDir must never read.
+	wd := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(wd, "stray.ach"), []byte("not part of the FS"), 0644))
+	t.Chdir(wd)
+
+	fsys := os.DirFS(dir)
+
+	// An empty subdirectory is skipped, as it is without an FS.
+	merged, err := MergeDir("incoming", Conditions{}, &MergeDirOptions{
+		FS:             fsys,
+		SubDirectories: true,
+	})
+	require.NoError(t, err)
+	require.Len(t, merged, 1)
+
+	// An empty directory has nothing to merge.
+	merged, err = MergeDir("outgoing", Conditions{}, &MergeDirOptions{
+		FS: fsys,
+	})
+	require.NoError(t, err)
+	require.Empty(t, merged)
+}
+
 func TestMergeDir_Nested(t *testing.T) {
 	dir := t.TempDir()
 
