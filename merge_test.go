@@ -1005,6 +1005,9 @@ func TestMergeFiles__IATBatchHeaderFields(t *testing.T) {
 		{"EffectiveEntryDate", func(bh *IATBatchHeader) { bh.EffectiveEntryDate = "261215" }},
 		{"ForeignExchangeReferenceIndicator", func(bh *IATBatchHeader) { bh.ForeignExchangeReferenceIndicator = 2 }},
 		{"ForeignExchangeReference", func(bh *IATBatchHeader) { bh.ForeignExchangeReference = "1.2345" }},
+		{"IATIndicator", func(bh *IATBatchHeader) { bh.IATIndicator = IATCOR }},
+		{"SettlementDate", func(bh *IATBatchHeader) { bh.SettlementDate = "349" }},
+		{"OriginatorStatusCode", func(bh *IATBatchHeader) { bh.OriginatorStatusCode = 2 }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1023,7 +1026,10 @@ func TestMergeFiles__IATBatchHeaderFields(t *testing.T) {
 			}
 			for _, want := range []*IATBatchHeader{f1.IATBatches[0].Header, f2.IATBatches[0].Header} {
 				require.True(t, slices.ContainsFunc(got, func(bh *IATBatchHeader) bool {
-					return bh.EffectiveEntryDate == want.EffectiveEntryDate &&
+					return bh.IATIndicatorField() == want.IATIndicatorField() &&
+						bh.SettlementDateField() == want.SettlementDateField() &&
+						bh.OriginatorStatusCode == want.OriginatorStatusCode &&
+						bh.EffectiveEntryDate == want.EffectiveEntryDate &&
 						bh.ForeignExchangeReferenceIndicator == want.ForeignExchangeReferenceIndicator &&
 						bh.ForeignExchangeReference == want.ForeignExchangeReference
 				}))
