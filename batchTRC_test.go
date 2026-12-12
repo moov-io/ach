@@ -18,6 +18,7 @@
 package ach
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/moov-io/base"
@@ -411,6 +412,39 @@ func TestBatchTRCItemResearchNumber(t *testing.T) {
 	if !base.Match(err, ErrFieldRequired) {
 		t.Errorf("%T: %s", err, err)
 	}
+}
+
+// TestBatchTRC__ItemResearchNumberField reads the Item Research Number from positions 61-76
+// of the Entry Detail Record, right after the six character Process Control Field.
+func TestBatchTRC__ItemResearchNumberField(t *testing.T) {
+	t.Run("set", func(t *testing.T) {
+		entry := mockTRCEntryDetail()
+		require.Equal(t, "182726", entry.ItemResearchNumber())
+
+		entry.SetProcessControlField("CHECK1")
+		entry.SetItemResearchNumber("1234567890123456")
+		require.Equal(t, "1234567890123456", entry.ItemResearchNumber())
+	})
+
+	t.Run("read", func(t *testing.T) {
+		file, err := ReadFile(filepath.Join("test", "ach-trc-read", "trc-debit.ach"))
+		require.NoError(t, err)
+
+		entry := file.Batches[0].GetEntries()[0]
+		require.Equal(t, "CHECK1", entry.ProcessControlField())
+		require.Equal(t, "182726", entry.ItemResearchNumber())
+	})
+
+	t.Run("one character", func(t *testing.T) {
+		entry := mockTRCEntryDetail()
+		entry.SetProcessControlField("CHECK1")
+		entry.SetItemResearchNumber("7")
+
+		mockBatch := NewBatchTRC(mockBatchTRCHeader())
+		mockBatch.AddEntry(entry)
+		require.NoError(t, mockBatch.Create())
+		require.Equal(t, "7", entry.ItemResearchNumber())
+	})
 }
 
 // TestBatchTRCItemTypeIndicator returns an error if ItemTypeIndicator is not 01.
