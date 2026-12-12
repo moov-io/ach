@@ -898,7 +898,7 @@ func sameMergeHeaderFields(a, b *BatchHeader) bool {
 // and doesn't contain the TraceNumber from entry.
 func findOutIATBatch(bh *IATBatchHeader, batches []*iatBatch, entry *IATEntryDetail) *iatBatch {
 	for i := range batches {
-		if batches[i].header.Equal(bh) {
+		if batches[i].header.Equal(bh) && sameMergeIATHeaderFields(&batches[i].header, bh) {
 			// Make sure this batch doesn't contain the TraceNumber already
 			var found bool
 			if entry != nil {
@@ -910,6 +910,14 @@ func findOutIATBatch(bh *IATBatchHeader, batches []*iatBatch, entry *IATEntryDet
 		}
 	}
 	return nil
+}
+
+// sameMergeIATHeaderFields compares the IATBatchHeader fields which Equal ignores, but which
+// would be lost if the entries of two batches were merged under one header.
+func sameMergeIATHeaderFields(a, b *IATBatchHeader) bool {
+	return a.IATIndicatorField() == b.IATIndicatorField() &&
+		a.SettlementDateField() == b.SettlementDateField() &&
+		a.OriginatorStatusCode == b.OriginatorStatusCode
 }
 
 // wouldExceedDollarAmount reports whether adding amount on the debit or credit side
