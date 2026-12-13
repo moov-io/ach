@@ -673,10 +673,34 @@ func TestIATCorrectedData(t *testing.T) {
 		// Now with 32 at the end
 		line = "798C07123456780000001      345678919876543205421                    32         345678910963842"
 		addenda98.Parse(line)
-		require.Equal(t, "9876543205421                32    ", addenda98.IATCorrectedDataField())
+		require.Equal(t, "9876543205421                    32", addenda98.IATCorrectedDataField())
 
 		parsed = addenda98.ParseCorrectedData()
 		require.NotNil(t, parsed)
 		require.Equal(t, *data, *parsed)
 	})
+}
+
+func TestIATCorrectedData__String(t *testing.T) {
+	// IAT Notification of Change addenda carry Corrected Data in positions 36-70,
+	// then a 9 character reserved field (71-79) before the Trace Number.
+	lines := []string{
+		// C01 with a 31 character foreign account number
+		"798C01091000010000001      23138010MT84MALT011000012345MTLCAST001S             231380100000001",
+		// C04 with a 33 character name, position 65 is a space
+		"798C04091000010000001      23138010INTERNATIONAL TRADING COMPANY LTD           231380100000001",
+		// Transaction Code at the end of the IAT Corrected Data
+		"798C07123456780000001      345678919876543205421                    32         345678910963842",
+	}
+	for _, line := range lines {
+		t.Run(line[3:6], func(t *testing.T) {
+			require.Len(t, line, 94)
+
+			addenda98 := NewAddenda98()
+			addenda98.Parse(line)
+			require.NoError(t, addenda98.Validate())
+			require.Equal(t, line[35:70], addenda98.IATCorrectedDataField())
+			require.Equal(t, line, addenda98.String())
+		})
+	}
 }

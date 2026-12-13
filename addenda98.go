@@ -134,7 +134,8 @@ func (addenda98 *Addenda98) Parse(record string) {
 			addenda98.CorrectedData = strings.TrimSpace(reset())
 		case 70:
 			// 65-70 (Reserved for all except IAT Corrections)
-			addenda98.iatCorrectedData = strings.TrimSpace(reset())
+			// Keep leading spaces, they continue the Corrected Data from 36-64.
+			addenda98.iatCorrectedData = strings.TrimRight(reset(), " ")
 		case 79:
 			// Reserved
 			reset()
@@ -160,8 +161,8 @@ func (addenda98 *Addenda98) String() string {
 	buf.WriteString(addenda98.OriginalTraceField())
 	buf.WriteString("      ") // 6 char reserved field
 	buf.WriteString(addenda98.OriginalDFIField())
-	buf.WriteString(addenda98.CorrectedDataField())
-	buf.WriteString("               ") // 15 char reserved field
+	buf.WriteString(addenda98.IATCorrectedDataField()) // 36-70, 65-70 are blank except on IAT Corrections
+	buf.WriteString("         ")                       // 9 char reserved field
 	buf.WriteString(addenda98.TraceNumberField())
 
 	return buf.String()
