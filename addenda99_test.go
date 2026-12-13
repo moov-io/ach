@@ -459,3 +459,29 @@ func TestAddenda99__IATPaymentAmountField(t *testing.T) {
 		require.Equal(t, tc.want, addenda99.IATPaymentAmountField(), "amount %s", tc.amount)
 	}
 }
+
+// TestAddenda99__IATAddendaInformationField reads the Addenda Information of an IAT return
+// from record positions 46-79, after the Original Forward Entry Payment Amount in 36-45.
+func TestAddenda99__IATAddendaInformationField(t *testing.T) {
+	cases := []struct {
+		info string
+		want string
+	}{
+		{"Authorization Revoked", "Authorization Revoked             "},
+		{"ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567", "ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567"},
+	}
+	for _, tc := range cases {
+		addenda99 := NewAddenda99()
+		addenda99.IATPaymentAmount("0000012345")
+		addenda99.IATAddendaInformation(tc.info)
+		require.Equal(t, tc.want, addenda99.IATAddendaInformationField(), "info %s", tc.info)
+		require.Equal(t, 12345, addenda99.IATPaymentAmountField())
+	}
+
+	file, err := ReadFile(filepath.Join("test", "testdata", "iat-addenda99.ach"))
+	require.NoError(t, err)
+
+	addenda99 := file.IATBatches[0].GetEntries()[0].Addenda99
+	require.Equal(t, 100000, addenda99.IATPaymentAmountField())
+	require.Equal(t, "Authorization Revoked             ", addenda99.IATAddendaInformationField())
+}
