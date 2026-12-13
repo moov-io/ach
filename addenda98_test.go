@@ -579,6 +579,10 @@ func TestCorrectedData__WriteCorrectionDataTransactionCode(t *testing.T) {
 		{"C06", CorrectedData{AccountNumber: "12345678901234567", TransactionCode: 27}, 56},
 		{"C07", CorrectedData{RoutingNumber: "231380104", AccountNumber: "5421", TransactionCode: 32}, 62},
 		{"C07", CorrectedData{RoutingNumber: "231380104", AccountNumber: "12345678901234567", TransactionCode: 32}, 62},
+		// An account number may hold a space; at 17 characters nothing but the
+		// positions separates it from the Transaction Code
+		{"C06", CorrectedData{AccountNumber: "12345678 90123456", TransactionCode: 27}, 56},
+		{"C07", CorrectedData{RoutingNumber: "231380104", AccountNumber: "12345678 90123456", TransactionCode: 32}, 62},
 	}
 	for _, tc := range cases {
 		t.Run(tc.code+"/"+tc.data.AccountNumber, func(t *testing.T) {

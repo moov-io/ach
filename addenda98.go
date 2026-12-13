@@ -400,14 +400,19 @@ func (addenda98 *Addenda98) ParseCorrectedData(options ...correctedDataOption) *
 		if n := len(data); n > 9 {
 			out.RoutingNumber = data[:9]
 
-			parts = strings.Fields(data[9:])
-
-			// A 17 character DFI Account Number fills positions 10-26, so nothing
-			// separates it from the Transaction Code in positions 27-28.
-			if len(parts) == 1 && n >= 28 && parts[0] == data[9:28] {
-				if _, err := strconv.Atoi(parts[0][17:]); err == nil {
-					parts = []string{parts[0][:17], parts[0][17:]}
-				}
+			// Nacha's layout: DFI Account Number in positions 10-26 and the Transaction
+			// Code in 27-28, so an account number of 17 characters, or one holding a
+			// space, is read whole.
+			var account, txcode string
+			if n >= 28 {
+				account, txcode = strings.TrimSpace(data[9:26]), data[26:28]
+			}
+			if _, err := strconv.ParseUint(txcode, 10, 8); err == nil && account != "" && strings.TrimSpace(data[28:]) == "" {
+				parts = []string{account, txcode}
+			} else {
+				// Otherwise read whitespace separated fields, as written with the
+				// Transaction Code in positions 28-29.
+				parts = strings.Fields(data[9:])
 			}
 		}
 		// Return nothing if we have extra data
