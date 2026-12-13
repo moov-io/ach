@@ -64,6 +64,7 @@ func File(file *ach.File, options Options) *ach.File {
 	out := ach.NewFile()
 	out.Header = file.Header
 	out.Control = file.Control
+	out.ADVControl = file.ADVControl
 
 	for b := range file.Batches {
 		batch, _ := ach.NewBatch(file.Batches[b].GetHeader())
@@ -71,6 +72,7 @@ func File(file *ach.File, options Options) *ach.File {
 			continue
 		}
 		batch.SetControl(file.Batches[b].GetControl())
+		batch.SetADVControl(file.Batches[b].GetADVControl())
 
 		entries := file.Batches[b].GetEntries()
 		for e := range entries {
@@ -114,6 +116,18 @@ func File(file *ach.File, options Options) *ach.File {
 			}
 
 			batch.AddEntry(entries[e])
+		}
+
+		advEntries := file.Batches[b].GetADVEntries()
+		for e := range advEntries {
+			if options.MaskAccountNumbers {
+				advEntries[e].DFIAccountNumber = Number(advEntries[e].DFIAccountNumberField())
+			}
+			if options.MaskNames {
+				advEntries[e].IndividualName = Name(advEntries[e].IndividualNameField())
+			}
+
+			batch.AddADVEntry(advEntries[e])
 		}
 
 		out.AddBatch(batch)

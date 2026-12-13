@@ -97,8 +97,14 @@ func File(ww io.Writer, file *ach.File, opts *Opts) {
 			dumpAddenda99Contested(w, e.Addenda99Contested)
 		}
 
-		bc := file.Batches[i].GetControl()
-		if bc != nil {
+		advEntries := file.Batches[i].GetADVEntries()
+		for j := range advEntries {
+			dumpADVEntry(w, opts, advEntries[j])
+		}
+
+		if bh != nil && bh.StandardEntryClassCode == ach.ADV {
+			dumpADVBatchControl(w, opts, file.Batches[i].GetADVControl())
+		} else if bc := file.Batches[i].GetControl(); bc != nil {
 			fmt.Fprintln(w, "\n  ServiceClassCode\tEntryAddendaCount\tEntryHash\tTotalDebits\tTotalCredits\tMACCode\tODFIIdentification\tBatchNumber")
 
 			debitTotal := formatAmount(opts.PrettyAmounts, bc.TotalDebitEntryDollarAmount)
@@ -177,6 +183,10 @@ func File(ww io.Writer, file *ach.File, opts *Opts) {
 	}
 
 	// FileControl
+	if file.IsADV() {
+		dumpADVFileControl(w, opts, &file.ADVControl)
+		return
+	}
 	fmt.Fprintln(w, "\n  BatchCount\tBlockCount\tEntryAddendaCount\tTotalDebitAmount\tTotalCreditAmount")
 
 	debitTotal := formatAmount(opts.PrettyAmounts, fc.TotalDebitEntryDollarAmountInFile)
@@ -193,6 +203,43 @@ func formatAmount(prettyAmounts bool, amt int) string {
 	printer := message.NewPrinter(language.Und)
 	formatter := number.Decimal(float64(amt)/100.0, number.MinFractionDigits(2))
 	return printer.Sprint(formatter)
+}
+
+func dumpADVEntry(w *tabwriter.Writer, opts *Opts, e *ach.ADVEntryDetail) {
+	if e == nil {
+		return
+	}
+
+	fmt.Fprintln(w, "\n    TransactionCode\tRDFIIdentification\tAccountNumber\tAmount\tName\tAdviceRoutingNumber\tFileIdentification\tACHOperatorData\tDiscretionaryData\tACHOperatorRoutingNumber\tJulianDay\tSequenceNumber\tCategory")
+
+	amount := formatAmount(opts.PrettyAmounts, e.Amount)
+	fmt.Fprintf(w, "    %d %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		e.TransactionCode, transactionCodes[e.TransactionCode], e.RDFIIdentificationField(), e.DFIAccountNumberField(), amount, e.IndividualNameField(),
+		e.AdviceRoutingNumberField(), e.FileIdentificationField(), e.ACHOperatorDataField(), e.DiscretionaryDataField(), e.ACHOperatorRoutingNumberField(),
+		e.JulianDateDayField(), e.SequenceNumberField(), e.Category)
+
+	dumpAddenda99(w, opts, e.Addenda99)
+}
+
+func dumpADVBatchControl(w *tabwriter.Writer, opts *Opts, bc *ach.ADVBatchControl) {
+	if bc == nil {
+		return
+	}
+
+	fmt.Fprintln(w, "\n  ServiceClassCode\tEntryAddendaCount\tEntryHash\tTotalDebits\tTotalCredits\tACHOperatorData\tODFIIdentification\tBatchNumber")
+
+	debitTotal := formatAmount(opts.PrettyAmounts, bc.TotalDebitEntryDollarAmount)
+	creditTotal := formatAmount(opts.PrettyAmounts, bc.TotalCreditEntryDollarAmount)
+	fmt.Fprintf(w, "  %d %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+		bc.ServiceClassCode, serviceClassCodes[bc.ServiceClassCode], bc.EntryAddendaCountField(), bc.EntryHashField(), debitTotal, creditTotal, bc.ACHOperatorDataField(), bc.ODFIIdentificationField(), bc.BatchNumberField())
+}
+
+func dumpADVFileControl(w *tabwriter.Writer, opts *Opts, fc *ach.ADVFileControl) {
+	fmt.Fprintln(w, "\n  BatchCount\tBlockCount\tEntryAddendaCount\tTotalDebitAmount\tTotalCreditAmount")
+
+	debitTotal := formatAmount(opts.PrettyAmounts, fc.TotalDebitEntryDollarAmountInFile)
+	creditTotal := formatAmount(opts.PrettyAmounts, fc.TotalCreditEntryDollarAmountInFile)
+	fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\n", fc.BatchCountField(), fc.BlockCountField(), fc.EntryAddendaCountField(), debitTotal, creditTotal)
 }
 
 func dumpAddenda02(w *tabwriter.Writer, a *ach.Addenda02) {
