@@ -227,3 +227,30 @@ func TestDescribeRefusedNOC_Options(t *testing.T) {
 func TestDescribeRefusedNOC_Absent(t *testing.T) {
 	require.NotContains(t, describeFixture(t, "cor-example.ach", nil), "Addenda98Refused")
 }
+
+func TestDescribeADV(t *testing.T) {
+	file, err := ach.ReadFile(filepath.Join("..", "..", "..", "test", "testdata", "adv.ach"))
+	require.NoError(t, err)
+
+	var buf bytes.Buffer
+	File(&buf, file, &Opts{
+		Options: mask.Options{
+			MaskNames:          true,
+			MaskAccountNumbers: true,
+		},
+	})
+	if testing.Verbose() {
+		os.Stdout.Write(buf.Bytes())
+	}
+	out := buf.String()
+
+	// ADVEntryDetail records, with account numbers and names masked
+	require.Contains(t, out, "*******8-99")
+	require.NotContains(t, out, "744-5678-99")
+	require.Contains(t, out, "Na**")
+	require.NotRegexp(t, `250000\s+Name\s`, out)
+
+	// ADVBatchControl and ADVFileControl totals
+	require.Regexp(t, `280 \(Accounting Advice\)\s+000002\s+0046276020\s+250000\s+50000\s+Company Name, Inc\s+12104288\s+0000001`, out)
+	require.Regexp(t, `000001\s+000001\s+00000002\s+250000\s+50000`, out)
+}
