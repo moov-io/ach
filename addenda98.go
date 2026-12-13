@@ -478,13 +478,13 @@ func WriteCorrectionData(code string, data *CorrectedData) string {
 	case "C05":
 		return pad.alphaField(strconv.Itoa(data.TransactionCode), correctedDataCharLength)
 	case "C06":
-		// DFI Account Number in positions 1-17, spaces in 18-20, Transaction Code in 21-22
+		// DFI Account Number in positions 1-17 (left justified), spaces in 18-20, Transaction Code in 21-22
 		txcode := strconv.Itoa(data.TransactionCode)
-		return fmt.Sprintf("%-17s   %-9s", data.AccountNumber, txcode)
+		return fmt.Sprintf("%-17s   %-9s", strings.TrimSpace(data.AccountNumber), txcode)
 	case "C07":
-		// Routing Number in positions 1-9, DFI Account Number in 10-26, Transaction Code in 27-28
+		// Routing Number in positions 1-9, DFI Account Number in 10-26 (left justified), Transaction Code in 27-28
 		txcode := strconv.Itoa(data.TransactionCode)
-		return fmt.Sprintf("%s%-17s%-3s", data.RoutingNumber, data.AccountNumber, txcode)
+		return fmt.Sprintf("%s%-17s%-3s", data.RoutingNumber, strings.TrimSpace(data.AccountNumber), txcode)
 	case "C09":
 		return pad.alphaField(data.Identification, correctedDataCharLength)
 	}

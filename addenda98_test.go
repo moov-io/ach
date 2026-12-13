@@ -607,6 +607,29 @@ func TestCorrectedData__WriteCorrectionDataTransactionCode(t *testing.T) {
 	}
 }
 
+func TestCorrectedData__WriteCorrectionDataLeftJustifiesAccount(t *testing.T) {
+	// The DFI Account Number is left justified, so leading spaces don't move the
+	// Transaction Code out of its positions
+	require.Equal(t, "1234                27       ", WriteCorrectionData("C06", &CorrectedData{AccountNumber: "    1234", TransactionCode: 27}))
+	require.Equal(t, "2313801041234             32 ", WriteCorrectionData("C07", &CorrectedData{RoutingNumber: "231380104", AccountNumber: "    1234", TransactionCode: 32}))
+
+	for _, code := range []string{"C06", "C07"} {
+		addenda98 := NewAddenda98()
+		addenda98.ChangeCode = code
+		addenda98.OriginalTrace = "121042880000001"
+		addenda98.OriginalDFI = "12104288"
+		addenda98.CorrectedData = WriteCorrectionData(code, &CorrectedData{RoutingNumber: "231380104", AccountNumber: "    1234", TransactionCode: 27})
+		addenda98.TraceNumber = "091000010000001"
+
+		read := NewAddenda98()
+		read.Parse(addenda98.String())
+		got := read.ParseCorrectedData()
+		require.NotNil(t, got, code)
+		require.Equal(t, "1234", got.AccountNumber, code)
+		require.Equal(t, 27, got.TransactionCode, code)
+	}
+}
+
 func TestIATCorrectedData(t *testing.T) {
 	t.Run("C01", func(t *testing.T) {
 		addenda98 := NewAddenda98()
