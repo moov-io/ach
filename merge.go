@@ -323,19 +323,17 @@ func walkDir(ctx context.Context, fsys fs.FS, dir string, opts *MergeDirOptions,
 	var err error
 
 	if fsys != nil {
-		// Defer to the provided fs.FS when we can
-		if rr, ok := fsys.(fs.ReadDirFS); ok {
-			items, err = rr.ReadDir(dir)
+		// Read through the provided fs.FS. An empty directory must not fall back
+		// to os.ReadDir, since dir is a path inside fsys and not an OS path.
+		items, err = fs.ReadDir(fsys, dir)
+		if err != nil {
+			return fmt.Errorf("fs.readdir %s failed: %w", dir, err)
 		}
-	}
-	if err != nil {
-		return fmt.Errorf("fs.readdir %s failed: %w", dir, err)
-	}
-	if len(items) == 0 {
+	} else {
 		items, err = os.ReadDir(dir)
-	}
-	if err != nil {
-		return fmt.Errorf("os.readdir %s failed: %w", dir, err)
+		if err != nil {
+			return fmt.Errorf("os.readdir %s failed: %w", dir, err)
+		}
 	}
 
 	for i := range items {
