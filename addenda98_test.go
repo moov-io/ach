@@ -556,14 +556,51 @@ func TestCorrectedData__WriteCorrectionData(t *testing.T) {
 	require.Equal(t, "22                           ", WriteCorrectionData("C05", data))
 
 	data = &CorrectedData{AccountNumber: "5421", TransactionCode: 27}
-	require.Equal(t, "5421                       27", WriteCorrectionData("C06", data))
+	require.Equal(t, "5421                27       ", WriteCorrectionData("C06", data))
 
 	data = &CorrectedData{RoutingNumber: "987654320", AccountNumber: "5421", TransactionCode: 32}
-	require.Equal(t, "9876543205421              32", WriteCorrectionData("C07", data))
+	require.Equal(t, "9876543205421             32 ", WriteCorrectionData("C07", data))
 
 	data = &CorrectedData{Identification: "FooBar"}
 	require.Equal(t, "FooBar                       ", WriteCorrectionData("C09", data))
 
+}
+
+func TestCorrectedData__WriteCorrectionDataTransactionCode(t *testing.T) {
+	// Nacha Appendix Five (Part 5.3 Table of Change Codes): for C06 the Transaction Code
+	// is in positions 21-22 of the Corrected Data, for C07 it is in positions 27-28.
+	// The Corrected Data starts at position 36 of the Addenda98 record.
+	cases := []struct {
+		code string
+		data CorrectedData
+		pos  int // record position of the Transaction Code
+	}{
+		{"C06", CorrectedData{AccountNumber: "5421", TransactionCode: 27}, 56},
+		{"C06", CorrectedData{AccountNumber: "12345678901234567", TransactionCode: 27}, 56},
+		{"C07", CorrectedData{RoutingNumber: "231380104", AccountNumber: "5421", TransactionCode: 32}, 62},
+		{"C07", CorrectedData{RoutingNumber: "231380104", AccountNumber: "12345678901234567", TransactionCode: 32}, 62},
+	}
+	for _, tc := range cases {
+		t.Run(tc.code+"/"+tc.data.AccountNumber, func(t *testing.T) {
+			addenda98 := NewAddenda98()
+			addenda98.ChangeCode = tc.code
+			addenda98.OriginalTrace = "121042880000001"
+			addenda98.OriginalDFI = "12104288"
+			addenda98.CorrectedData = WriteCorrectionData(tc.code, &tc.data)
+			addenda98.TraceNumber = "091000010000001"
+
+			line := addenda98.String()
+			require.Len(t, line, 94)
+			require.Equal(t, fmt.Sprint(tc.data.TransactionCode), line[tc.pos-1:tc.pos+1])
+
+			read := NewAddenda98()
+			read.Parse(line)
+			require.NoError(t, read.Validate())
+			got := read.ParseCorrectedData()
+			require.NotNil(t, got)
+			require.Equal(t, tc.data, *got)
+		})
+	}
 }
 
 func TestIATCorrectedData(t *testing.T) {
@@ -599,8 +636,8 @@ func TestIATCorrectedData(t *testing.T) {
 
 		data := &CorrectedData{RoutingNumber: "987654320", AccountNumber: "5421", TransactionCode: 32}
 		addenda98.CorrectedData = WriteCorrectionData("C07", data)
-		require.Equal(t, "9876543205421              32", addenda98.CorrectedDataField())
-		require.Equal(t, "9876543205421              32      ", addenda98.IATCorrectedDataField())
+		require.Equal(t, "9876543205421             32 ", addenda98.CorrectedDataField())
+		require.Equal(t, "9876543205421             32       ", addenda98.IATCorrectedDataField())
 
 		parsed := addenda98.ParseCorrectedData()
 		require.NotNil(t, parsed)
