@@ -71,7 +71,7 @@ func TestIterator(t *testing.T) {
 		}
 	})
 
-	t.Run("skip IAT batches/entries for now", func(t *testing.T) {
+	t.Run("NextEntry skips IAT batches", func(t *testing.T) {
 		path := filepath.Join("test", "testdata", "iat-debit.ach")
 
 		iter := iteratorFromFile(t, path, nil)
@@ -416,6 +416,30 @@ func ensureFileEqualsIterator(t *testing.T, file *File, iter *Iterator) {
 	}
 }
 
+func ensureFileEqualsIATIterator(t *testing.T, file *File, iter *Iterator) {
+	t.Helper()
+
+	for i := range file.IATBatches {
+		bh := file.IATBatches[i].GetHeader()
+		entries := file.IATBatches[i].GetEntries()
+		for j := range entries {
+			ibh, ied, err := iter.NextIATEntry()
+			require.NoError(t, err, "iterator IAT batch[%d], entry[%d] error: %v", i, j, err)
+			require.NotNil(t, ibh, "IAT batch[%d] entry[%d] header", i, j)
+			require.NotNil(t, ied, "IAT batch[%d] entry[%d] details", i, j)
+
+			require.True(t, bh.Equal(ibh), "IAT batch[%d] headers", i)
+			// Compares the addenda too: Addenda10 to Addenda18, Addenda98 and Addenda99.
+			require.Equal(t, entries[j], ied, "IAT batch[%d] entry[%d] details", i, j)
+		}
+	}
+
+	bh, ed, err := iter.NextIATEntry()
+	require.NoError(t, err)
+	require.Nil(t, bh)
+	require.Nil(t, ed)
+}
+
 func collectEntries(t *testing.T, iter *Iterator) []*EntryDetail {
 	t.Helper()
 
@@ -525,4 +549,84 @@ func entryWithoutLineNumbers(ed *EntryDetail) *EntryDetail {
 		cp.Addenda05[i] = &ac
 	}
 	return &cp
+}
+
+func TestIterator_IAT(t *testing.T) {
+	t.Run("IAT files", func(t *testing.T) {
+		paths := []string{
+			filepath.Join("test", "testdata", "iat-debit.ach"),
+			filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach"),
+			filepath.Join("test", "testdata", "iat-addenda98.ach"),
+			filepath.Join("test", "testdata", "iat-addenda99.ach"),
+			filepath.Join("test", "testdata", "20180713-IAT.ach"),
+			filepath.Join("test", "testdata", "20180716-IAT-A17.ach"),
+			filepath.Join("test", "testdata", "20180716-IAT-A17-A18.ach"),
+			filepath.Join("test", "testdata", "flattenIATBatchesMultipleBatchHeaders.ach"),
+			filepath.Join("test", "ach-iat-read", "iat-credit.ach"),
+		}
+		for _, path := range paths {
+			t.Run(filepath.Base(path), func(t *testing.T) {
+				file := openFile(t, path, nil)
+				require.NotEmpty(t, file.IATBatches)
+
+				ensureFileEqualsIATIterator(t, file, iteratorFromFile(t, path, nil))
+			})
+		}
+	})
+
+	t.Run("IAT and other batches in one file", func(t *testing.T) {
+		path := filepath.Join("test", "testdata", "20110805A.ach")
+		file := openFile(t, path, nil)
+		require.NotEmpty(t, file.Batches)
+		require.NotEmpty(t, file.IATBatches)
+
+		// Each method reads its own kind of batch and skips the other.
+		iter := iteratorFromFile(t, path, nil)
+		ensureFileEqualsIterator(t, file, iter)
+		bh, ed, err := iter.NextEntry()
+		require.NoError(t, err)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+
+		ensureFileEqualsIATIterator(t, file, iteratorFromFile(t, path, nil))
+	})
+
+	t.Run("file without IAT batches", func(t *testing.T) {
+		iter := iteratorFromFile(t, filepath.Join("test", "testdata", "ppd-debit.ach"), nil)
+
+		bh, ed, err := iter.NextIATEntry()
+		require.NoError(t, err)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
+	t.Run("no line breaks", func(t *testing.T) {
+		path := filepath.Join("test", "testdata", "20180716-IAT-A17-A18.ach")
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		data := strings.ReplaceAll(string(raw), "\n", "")
+
+		file, err := NewReader(strings.NewReader(data)).Read()
+		require.NoError(t, err)
+		require.NotEmpty(t, file.IATBatches)
+
+		ensureFileEqualsIATIterator(t, &file, NewIterator(strings.NewReader(data)))
+	})
+
+	t.Run("invalid IAT entry", func(t *testing.T) {
+		iter := iteratorFromFile(t, filepath.Join("test", "testdata", "iat-invalidEntryDetail.ach"), nil)
+
+		bh, ed, err := iter.NextIATEntry()
+		require.Error(t, err)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
+	t.Run("max lines error", func(t *testing.T) {
+		iter := iteratorFromFile(t, filepath.Join("test", "testdata", "iat-debit.ach"), nil)
+		iter.SetMaxLines(3)
+
+		_, _, err := iter.NextIATEntry()
+		require.ErrorIs(t, err, ErrFileTooLong)
+	})
 }
