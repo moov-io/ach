@@ -10,11 +10,12 @@ parsing, and validating ACH files.
 - Mask sensitive information (e.g., account numbers, names).
 - Compare (diff) two ACH files.
 - Reformat ACH files to other formats (e.g., JSON).
+- Create a reversal of an ACH file.
 - Merge multiple ACH files.
 - Flatten batches in ACH files.
 - Validate ACH files with custom options.
 - Check original raw ACH file and batch control totals with `-validate-totals`, or also run `File.ValidateWith` as the HTTP server does with `-validate-file`.
-- Read input from stdin when a path is `-` (describe, `-diff`, `-reformat`, `-validate-totals`, `-validate-file`). `-fix` writes next to the input file, so it does not support stdin.
+- Read input from stdin when a path is `-` (describe, `-diff`, `-reformat`, `-reverse`, `-validate-totals`, `-validate-file`). `-fix` writes next to the input file, so it does not support stdin.
 - Fix certain fields in ACH files (e.g., update Effective Entry Date).
 - Pretty-print amounts and other values for better readability.
 
@@ -41,6 +42,7 @@ EXAMPLES
   achcli -mask file.ach                Print file details with personally identifiable information partially removed
   achcli -reformat=json first.ach      Convert an incoming ACH file into another format (options: ach, json)
   achcli -reformat=json - < file.ach   Read the input from stdin instead of a file
+  achcli -reverse=261215 file.ach      Write a reversal of the file with this Effective Entry Date to stdout
   achcli -diff first.ach - < second.ach  Diff a file against stdin
   achcli -validate opts.json file.ach  Read an ACH File with the provided ValidateOpts
   achcli -validate-totals file.ach     Validate original raw ACH file and batch control totals
@@ -62,6 +64,7 @@ FLAGS
   -pretty                      Display all values in their human readable format
   -pretty.amounts              Display human readable amounts instead of exact values
   -reformat string             Reformat an incoming ACH file to another format
+  -reverse string              Write a reversal of an ACH file to stdout with this EffectiveEntryDate (YYMMDD)
   -skip-validation             Skip all validation checks
   -update-eed string           Set the EffectiveEntryDate to a new value
   -v                           Print verbose details about each ACH file
@@ -188,6 +191,14 @@ Batch 0000001 PPD
 ```bash
 achcli -reformat=json input.ach > output.json
 ```
+
+### Reverse a File
+
+```bash
+achcli -reverse=261215 input.ach > reversal.ach
+```
+
+Writes a reversal of every entry in the file, with the given Effective Entry Date (`YYMMDD`). Add `-reformat=json` for JSON output. Files with IAT or ADV batches are not supported.
 
 ### Merge and Flatten Files
 

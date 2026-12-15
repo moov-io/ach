@@ -24,6 +24,7 @@ var (
 	flagFlatten  = flag.Bool("flatten", false, "Flatten batches in each file")
 	flagMerge    = flag.Bool("merge", false, "Merge files before describing")
 	flagReformat = flag.String("reformat", "", "Reformat an incoming ACH file to another format")
+	flagReverse  = flag.String("reverse", "", "Write a reversal of an ACH file to stdout with this EffectiveEntryDate (YYMMDD)")
 
 	flagMask              = flag.Bool("mask", false, "Mask/hide full account numbers and individual names")
 	flagMaskAccounts      = flag.Bool("mask.accounts", false, "Mask/hide full account numbers")
@@ -105,6 +106,9 @@ func main() {
 
 	// pick our command to do
 	switch {
+	case *flagReverse != "":
+		exitOnError(reverseFile(*flagReverse, *flagReformat, args, validateOpts))
+
 	case *flagDiff:
 		if err := diffFiles(args, validateOpts, maskOptions()); err != nil {
 			fmt.Printf("ERROR: %v\n", err)
@@ -136,16 +140,20 @@ func main() {
 			fmt.Println("ERROR: -reformat cannot be combined with -mask flags")
 			os.Exit(1)
 		}
-		if err := reformat(*flagReformat, args[0], validateOpts); err != nil {
-			fmt.Printf("ERROR: %v\n", err)
-			os.Exit(1)
-		}
+		exitOnError(reformat(*flagReformat, args[0], validateOpts))
 
 	default:
 		if err := dumpFiles(args, validateOpts); err != nil {
 			fmt.Printf("ERROR: %v\n", err)
 			os.Exit(1)
 		}
+	}
+}
+
+func exitOnError(err error) {
+	if err != nil {
+		fmt.Printf("ERROR: %v\n", err)
+		os.Exit(1)
 	}
 }
 

@@ -25,6 +25,7 @@ EXAMPLES
   achcli -mask -diff first.ach second.ach  Diff two files with account numbers and names masked
   achcli -reformat=json first.ach      Convert an incoming ACH file into another format (options: ach, json)
   achcli -reformat=json - < file.ach   Read the input from stdin instead of a file
+  achcli -reverse=261215 file.ach      Write a reversal of the file with this Effective Entry Date to stdout
   achcli -diff first.ach - < second.ach  Diff a file against stdin
   achcli -validate opts.json file.ach  Read an ACH File with the provided ValidateOpts
   achcli -validate-totals file.ach     Validate original raw ACH file and batch control totals
@@ -57,6 +58,8 @@ FLAGS
         Display human readable amounts instead of exact values
   -reformat string
         Reformat an incoming ACH file to another format
+  -reverse string
+        Write a reversal of an ACH file to stdout with this EffectiveEntryDate (YYMMDD)
   -skip-validation
         Skip all validation checks
   -update-eed string
@@ -126,7 +129,7 @@ The server accepts the same keys as [query parameters and in the request body](h
 
 ## Read a file from stdin
 
-Use `-` as the file name to read the file from stdin. This works when you describe a file, and with `-diff`, `-reformat`, `-validate-totals` and `-validate-file`. The `-fix` flag writes a file next to the input file, so it does not read stdin.
+Use `-` as the file name to read the file from stdin. This works when you describe a file, and with `-diff`, `-reformat`, `-reverse`, `-validate-totals` and `-validate-file`. The `-fix` flag writes a file next to the input file, so it does not read stdin.
 
 ```
 $ achcli -reformat=json - < test/testdata/ppd-debit.ach
@@ -146,6 +149,16 @@ With `-reformat`, they write the file to stdout in the new format when the check
 ```
 $ achcli -validate-totals -reformat=json first.ach
 ```
+
+## Reverse a file
+
+The `-reverse` flag writes a [reversal](https://moov-io.github.io/ach/reversals/) of one file to stdout. The value is the Effective Entry Date of the reversal, in the Nacha date format `YYMMDD`. The input file is not changed.
+
+```
+$ achcli -reverse=261215 input.ach > reversal.ach
+```
+
+The output is a Nacha file. Add `-reformat=json` to get JSON. The command prints an error and exits with status `1` if the input file or its reversal is not valid, or if the file has IAT or ADV batches. Like `File.Reversal`, it sets the File Creation Date to the Effective Entry Date, and it reverses every entry in the file.
 
 ## Fix a file
 
