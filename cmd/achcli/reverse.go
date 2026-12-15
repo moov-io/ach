@@ -5,8 +5,10 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/moov-io/ach"
@@ -27,17 +29,19 @@ func reverseFile(effectiveEntryDate string, reformatAs string, paths []string, o
 	if len(paths) != 1 {
 		return fmt.Errorf("-reverse requires exactly one ACH file, found %d", len(paths))
 	}
+	if *flagSkipValidation {
+		return errors.New("-reverse cannot be combined with -skip-validation")
+	}
+	if err := checkReverseOpts(opts); err != nil {
+		return err
+	}
 	when, err := time.Parse("060102", effectiveEntryDate)
 	if err != nil {
 		return fmt.Errorf("-reverse needs an effective entry date as YYMMDD, got %q", effectiveEntryDate)
 	}
 
-	file, err := readIncomingFile(paths[0], opts)
+	file, err := readFileToReverse(paths[0], opts)
 	if err != nil {
-		return fmt.Errorf("%s: %w", paths[0], err)
-	}
-	// Reversal recalculates the file control, so check the original totals first.
-	if err := file.Validate(); err != nil {
 		return fmt.Errorf("%s: %w", paths[0], err)
 	}
 	if err := file.Reversal(when); err != nil {
@@ -51,4 +55,92 @@ func reverseFile(effectiveEntryDate string, reformatAs string, paths []string, o
 		reformatAs = "ach"
 	}
 	return writeFormat(reformatAs, file)
+}
+
+// checkReverseOpts refuses options that turn off the check of the original totals.
+func checkReverseOpts(opts *ach.ValidateOpts) error {
+	if opts != nil && (opts.SkipAll || opts.UnequalAddendaCounts) {
+		return errors.New("-reverse cannot be used with SkipAll or UnequalAddendaCounts")
+	}
+	return nil
+}
+
+// readFileToReverse reads a file and checks its original totals. This has to happen before
+// the reversal, which recalculates them.
+func readFileToReverse(path string, opts *ach.ValidateOpts) (*ach.File, error) {
+	input, err := readInput(path)
+	if err != nil {
+		return nil, err
+	}
+	if !json.Valid(input) {
+		file, err := readACHFile(input, opts)
+		if err != nil {
+			return nil, err
+		}
+		return file, file.Validate() // includes the totals
+	}
+
+	file, err := readJsonFile(input, opts)
+	if err != nil {
+		return nil, err
+	}
+	// JSON can have its own options
+	if err := checkReverseOpts(file.GetValidation()); err != nil {
+		return nil, err
+	}
+	if err := file.Validate(); err != nil {
+		return nil, err
+	}
+	return file, checkJSONTotals(input, file)
+}
+
+// checkJSONTotals compares the control records in the JSON input with its entries. Reading JSON
+// replaces them, so file can't be used for that. Control records that were left out are not checked.
+func checkJSONTotals(input []byte, file *ach.File) error {
+	var original struct {
+		Control *ach.FileControl `json:"fileControl"`
+		Batches []*ach.Batch     `json:"batches"`
+	}
+	if err := json.Unmarshal(input, &original); err != nil {
+		return err
+	}
+	// Reading a batch fills in a missing control record, so look for it separately.
+	var controls struct {
+		Batches []struct {
+			Control *ach.BatchControl `json:"batchControl"`
+		} `json:"batches"`
+	}
+	if err := json.Unmarshal(input, &controls); err != nil {
+		return err
+	}
+
+	for i, batch := range original.Batches {
+		// Reversal returns an error for ADV batches
+		if controls.Batches[i].Control == nil || batch.Header == nil || batch.IsADV() {
+			continue
+		}
+		batch.Entries = slices.DeleteFunc(batch.Entries, func(e *ach.EntryDetail) bool { return e == nil })
+		if err := batch.ValidateTotals(); err != nil {
+			return err
+		}
+	}
+
+	if original.Control == nil || file.IsADV() {
+		return nil
+	}
+	for _, total := range []struct {
+		field                string
+		calculated, original int
+	}{
+		{"BatchCount", file.Control.BatchCount, original.Control.BatchCount},
+		{"EntryAddendaCount", file.Control.EntryAddendaCount, original.Control.EntryAddendaCount},
+		{"TotalDebitEntryDollarAmountInFile", file.Control.TotalDebitEntryDollarAmountInFile, original.Control.TotalDebitEntryDollarAmountInFile},
+		{"TotalCreditEntryDollarAmountInFile", file.Control.TotalCreditEntryDollarAmountInFile, original.Control.TotalCreditEntryDollarAmountInFile},
+		{"EntryHash", file.Control.EntryHash, original.Control.EntryHash},
+	} {
+		if total.calculated != total.original {
+			return ach.NewErrFileCalculatedControlEquality(total.field, total.calculated, total.original)
+		}
+	}
+	return nil
 }

@@ -73,13 +73,11 @@ func main() {
 		return
 	}
 
-	switch {
-	case *flagVersion:
+	if *flagVersion {
 		fmt.Printf("moov-io/ach:%s cli tool\n", ach.Version)
 		return
-	case *flagVerbose:
-		fmt.Printf("moov-io/ach:%s cli tool\n", ach.Version)
 	}
+	printVerbose("moov-io/ach:%s cli tool\n", ach.Version)
 
 	args := flag.Args()
 
@@ -91,9 +89,7 @@ func main() {
 	}
 
 	// minor debugging
-	if *flagVerbose {
-		fmt.Printf("found %d ACH files to describe: %s\n", len(args), strings.Join(args, ", "))
-	}
+	printVerbose("found %d ACH files to describe: %s\n", len(args), strings.Join(args, ", "))
 
 	// checking input files
 	if len(args) == 0 {
@@ -106,7 +102,7 @@ func main() {
 
 	// pick our command to do
 	switch {
-	case *flagReverse != "":
+	case isFlagSet("reverse"):
 		exitOnError(reverseFile(*flagReverse, *flagReformat, args, validateOpts))
 
 	case *flagDiff:
@@ -148,6 +144,27 @@ func main() {
 			os.Exit(1)
 		}
 	}
+}
+
+// isFlagSet returns true when the flag was given, also when its value is empty.
+func isFlagSet(name string) bool {
+	found := false
+	flag.Visit(func(f *flag.Flag) {
+		found = found || f.Name == name
+	})
+	return found
+}
+
+// printVerbose prints when -v is set. With -reverse stdout is the new file, so it prints to stderr.
+func printVerbose(format string, args ...any) {
+	if !*flagVerbose {
+		return
+	}
+	out := os.Stdout
+	if isFlagSet("reverse") {
+		out = os.Stderr
+	}
+	fmt.Fprintf(out, format, args...)
 }
 
 func exitOnError(err error) {
