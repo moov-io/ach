@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/moov-io/ach"
 )
@@ -77,7 +78,7 @@ func validateTotalsFiles(v validationMode, paths []string, opts *ach.ValidateOpt
 		if err != nil {
 			failures = append(failures, err)
 		} else if reformatAs != "" {
-			return writeFormat(reformatAs, file)
+			return writeFormat(os.Stdout, reformatAs, file)
 		}
 	}
 	return errors.Join(failures...)

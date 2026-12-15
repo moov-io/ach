@@ -5,9 +5,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"time"
 
@@ -57,7 +59,13 @@ func reverseFile(effectiveEntryDate string, reformatAs string, paths []string, o
 	if reformatAs == "" {
 		reformatAs = "ach"
 	}
-	return writeFormat(reformatAs, file)
+	// Some values only fail while they are written, so don't leave a partial file on stdout.
+	var out bytes.Buffer
+	if err := writeFormat(&out, reformatAs, file); err != nil {
+		return fmt.Errorf("%s: writing reversal: %w", paths[0], err)
+	}
+	_, err = out.WriteTo(os.Stdout)
+	return err
 }
 
 // checkReverseOpts refuses options that turn off the check of the totals or of whole batches.
@@ -100,10 +108,13 @@ func readFileToReverse(path string, opts *ach.ValidateOpts) (*ach.File, error) {
 // checkJSONControls compares the control records in the JSON input with its batch headers and entries.
 // Reading JSON replaces them, so file can't be used for that. Control records that were left out are
 // not checked, and neither is the block count, which isn't checked in Nacha files either.
+// Reading also skips batches whose header is null, so those are refused when they have entries.
 func checkJSONControls(input []byte, file *ach.File) error {
 	var original struct {
 		Control *ach.FileControl `json:"fileControl"`
 		Batches []*ach.Batch     `json:"batches"`
+
+		IATBatches []ach.IATBatch `json:"iatBatches"`
 	}
 	if err := json.Unmarshal(input, &original); err != nil {
 		return err
@@ -118,9 +129,23 @@ func checkJSONControls(input []byte, file *ach.File) error {
 		return err
 	}
 
+	for i, batch := range original.IATBatches {
+		if batch.Header == nil && hasEntry(batch.Entries) {
+			return fmt.Errorf("iatBatches[%d] has entries but no batch header", i)
+		}
+	}
 	for i, batch := range original.Batches {
+		if batch == nil {
+			continue
+		}
+		if batch.Header == nil {
+			if hasEntry(batch.Entries) || hasEntry(batch.ADVEntries) {
+				return fmt.Errorf("batches[%d] has entries but no batch header", i)
+			}
+			continue
+		}
 		// Reversal returns an error for ADV batches
-		if controls.Batches[i].Control == nil || batch.Header == nil || batch.IsADV() {
+		if controls.Batches[i].Control == nil || batch.IsADV() {
 			continue
 		}
 		if err := checkBatchControl(batch.Header, controls.Batches[i].Control, file.GetValidation()); err != nil {
@@ -150,6 +175,11 @@ func checkJSONControls(input []byte, file *ach.File) error {
 		}
 	}
 	return nil
+}
+
+// hasEntry returns true when one of the entries isn't null.
+func hasEntry[E any](entries []*E) bool {
+	return slices.ContainsFunc(entries, func(e *E) bool { return e != nil })
 }
 
 // checkBatchControl compares the fields that a batch header and control have in common,

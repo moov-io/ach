@@ -164,6 +164,7 @@ The command checks the input file and its reversal. If one of them is not valid,
 
 - You can set validation options with `-validate` or in JSON input. The command refuses `skipAll`, `unequalAddendaCounts` and `bypassBatchValidation`, and also the `-skip-validation` flag.
 - Control records in JSON input must match the batch headers and the entries. Other commands calculate them again when they read JSON, so a file with old control records can fail here. Update the control records, or remove them. The command does not check control records that are not in the JSON.
+- A batch in JSON input that has entries must have a batch header. Other commands skip a batch when its `batchHeader` is `null`.
 - The command does not check the block count, in Nacha or JSON input. The reversal gets a new one.
 - You cannot use `-mask` or `-pretty` flags with `-reverse`.
 

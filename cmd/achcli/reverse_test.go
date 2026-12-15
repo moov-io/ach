@@ -213,6 +213,65 @@ func TestReverseCLI(t *testing.T) {
 	missingControl := write("missing-control.ach", withoutControl)
 	allOptions := `{"allowMissingFileControl":true,"allowInvalidAmounts":true,"bypassOriginValidation":true,"customTraceNumbers":true}`
 
+	// The name of the last entry passes validation with this option, but can't be encoded in a Nacha file.
+	// There are enough entries before it that the writer has already written some of them.
+	unencodable, err := ach.NewReader(bytes.NewReader(input)).Read()
+	require.NoError(t, err)
+	for i := 4; i <= 100; i++ {
+		entry := *unencodable.Batches[0].GetEntries()[2]
+		entry.SetTraceNumber("12104288", i)
+		if i == 100 {
+			entry.IndividualName = "LAST"
+		}
+		unencodable.Batches[0].AddEntry(&entry)
+	}
+	require.NoError(t, unencodable.Batches[0].Create())
+	require.NoError(t, unencodable.Create())
+	unencodableJSON, err := json.Marshal(&unencodable)
+	require.NoError(t, err)
+	for _, r := range [][2]string{{`"LAST"`, `"名前"`}, {`"validateOpts":null`, `"validateOpts":{"allowSpecialCharacters":true}`}} {
+		require.Contains(t, string(unencodableJSON), r[0])
+		unencodableJSON = bytes.Replace(unencodableJSON, []byte(r[0]), []byte(r[1]), 1)
+	}
+
+	// withBatch adds the first batch of another file to one without control records, so that no total shows
+	// when it's left out. The batch has no header, unless header is true.
+	readJSON := func(name string) (contents map[string]any) {
+		require.NoError(t, json.Unmarshal(testdataBytes(t, name), &contents))
+		return contents
+	}
+	withBatch := func(key, from string, header bool, change func(batch map[string]any)) string {
+		batch := readJSON(from)[key].([]any)[0].(map[string]any)
+		if !header {
+			batch["batchHeader"], batch["IATBatchHeader"] = nil, nil
+		}
+		if change != nil {
+			change(batch)
+		}
+		contents := readJSON("ppd-no-control-blobs-valid.json")
+		batches, _ := contents[key].([]any)
+		contents[key] = append(batches, batch)
+		bs, err := json.Marshal(contents)
+		require.NoError(t, err)
+		return write("batches.json", bs)
+	}
+
+	t.Run("json with two batches", func(t *testing.T) {
+		out, stderr, code := run(t, nil, "-reverse=261215", withBatch("batches", "ppd-no-control-blobs-valid.json", true, nil))
+		require.Equal(t, 0, code, stderr)
+		file, err := ach.NewReader(strings.NewReader(out)).Read()
+		require.NoError(t, err)
+		require.Len(t, file.Batches, 2)
+	})
+
+	t.Run("json batch without header and entries", func(t *testing.T) {
+		out, stderr, code := run(t, nil, "-reverse=261215", withBatch("batches", "ppd-no-control-blobs-valid.json", false, func(batch map[string]any) {
+			batch["entryDetails"] = []any{nil}
+		}))
+		require.Equal(t, 0, code, stderr)
+		require.Contains(t, out, "REVERSAL ")
+	})
+
 	failures := []struct {
 		name string
 		args []string
@@ -246,6 +305,11 @@ func TestReverseCLI(t *testing.T) {
 		{"json control batchNumber", []string{"-reverse=261215", jsonInput(allOptions, controlCompany, strings.Replace(controlCompany, `"batchNumber":1`, `"batchNumber":2`, 1))}, "BatchNumber header 1 is not equal to control 2"},
 		{"bypassBatchValidation", []string{"-reverse=261215", "-validate", write("o.json", []byte(`{"bypassBatchValidation":true}`)), enr}, "BypassBatchValidation"},
 		{"json bypassBatchValidation", []string{"-reverse=261215", enrJSON}, "BypassBatchValidation"},
+		{"json batch without header", []string{"-reverse=261215", withBatch("batches", "ppd-no-control-blobs-valid.json", false, nil)}, "batches[1] has entries but no batch header"},
+		{"json batch without header key", []string{"-reverse=261215", withBatch("batches", "ppd-no-control-blobs-valid.json", true, func(batch map[string]any) { delete(batch, "batchHeader") })}, "ServiceClassCode"},
+		{"json ADV batch without header", []string{"-reverse=261215", withBatch("batches", "adv-valid.json", false, nil)}, "batches[1] has entries but no batch header"},
+		{"json IAT batch without header", []string{"-reverse=261215", withBatch("IATBatches", "iat-debit.json", false, nil)}, "iatBatches[0] has entries but no batch header"},
+		{"json name that can't be encoded", []string{"-reverse=261215", write("name.json", unencodableJSON)}, "writing reversal"},
 		{"IAT", []string{"-reverse=261215", testdataPath("iat-debit.ach")}, ach.ErrReversingIATBatches.Error()},
 		{"ADV", []string{"-reverse=261215", testdataPath("adv.ach")}, ach.ErrReversingADVBatches.Error()},
 		{"invalid reversal", []string{"-reverse=261215", enr}, "validating reversal"},
