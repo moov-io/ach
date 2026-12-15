@@ -27,6 +27,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -528,7 +530,6 @@ func (outf *outFile) add(incoming *File) error {
 			if entry == nil {
 				continue
 			}
-			entry.TraceNumber = padTraceNumber(entry.TraceNumber)
 			if current == nil || current.entries.Contains(entry.TraceNumberField()) {
 				current = findOutBatch(bh, outFile.batches, entry)
 				if current == nil {
@@ -559,7 +560,6 @@ func (outf *outFile) add(incoming *File) error {
 			if entry == nil {
 				continue
 			}
-			entry.TraceNumber = padTraceNumber(entry.TraceNumber)
 			if current == nil || current.entries.Contains(entry.TraceNumberField()) {
 				current = findOutIATBatch(ibh, outFile.iatBatches, entry)
 				if current == nil {
@@ -599,6 +599,70 @@ func padTraceNumber(traceNumber string) string {
 		return ""
 	}
 	return strings.Repeat("0", max(0, 15-utf8.RuneCountInString(traceNumber))) + traceNumber
+}
+
+type tracedEntry interface {
+	TraceNumberField() string
+	SetTraceNumber(ODFIIdentification string, seq int)
+}
+
+// replacesTraceNumber returns true when Batch.Create assigns a new trace number to the entry.
+func replacesTraceNumber(entry tracedEntry, odfi string, opts *ValidateOpts) bool {
+	if opts != nil && (opts.BypassOriginValidation || opts.CustomTraceNumbers) {
+		return false
+	}
+	entryODFI, err := strconv.Atoi(entry.TraceNumberField()[:8])
+	if err != nil {
+		return false // Create returns the error
+	}
+	batchODFI, err := strconv.Atoi(odfi)
+	return err == nil && entryODFI != batchODFI
+}
+
+// traceSequence returns the last 7 digits of the entry's trace number
+func traceSequence(entry tracedEntry) int {
+	seq, _ := strconv.Atoi(entry.TraceNumberField()[8:])
+	return seq
+}
+
+// orderEntries returns the entries of a batch in the order they are added to the merged file, which is by
+// trace number. Entries that get a new trace number can sort before the ones that keep theirs. They are
+// numbered from 1, so those that would reach the first kept trace number are moved behind the kept ones.
+func orderEntries[E tracedEntry](sorted *treemap.TreeMap[string, E], odfi string, opts *ValidateOpts) []E {
+	entries := make([]E, 0, sorted.Len())
+	for it := sorted.Iterator(); it.Valid(); it.Next() {
+		entries = append(entries, it.Value())
+	}
+	replaced := func(entry E) bool { return replacesTraceNumber(entry, odfi, opts) }
+
+	firstKept := slices.IndexFunc(entries, func(entry E) bool { return !replaced(entry) })
+	if firstKept <= 0 {
+		return entries
+	}
+	fits := min(firstKept, max(0, traceSequence(entries[firstKept])-1))
+
+	ordered := slices.Clone(entries[:fits])
+	for _, entry := range entries[firstKept:] {
+		if !replaced(entry) {
+			ordered = append(ordered, entry)
+		}
+	}
+	for _, entry := range entries[fits:] {
+		if replaced(entry) {
+			ordered = append(ordered, entry)
+		}
+	}
+	return ordered
+}
+
+// nextSequence returns the sequence number for an entry that is added to a batch and needs a new trace
+// number. Batch.Create would use the entry's position, which an earlier entry can already be past.
+func nextSequence[E tracedEntry](entries []E) int {
+	next := len(entries) + 1
+	if len(entries) > 0 {
+		next = max(next, traceSequence(entries[len(entries)-1])+1)
+	}
+	return next
 }
 
 func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
@@ -649,9 +713,7 @@ func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
 			currentFileLineCount += 2 // BatchHeader, BatchControl
 
 			// add each entry detail
-			for it := nextBatch.entries.Iterator(); it.Valid(); it.Next() {
-				nextEntry := it.Value()
-
+			for _, nextEntry := range orderEntries(nextBatch.entries, nextBatch.header.ODFIIdentificationField(), nextBatch.validateOpts) {
 				// Check if we're going to exceed the merge conditions before adding the entry
 				entryLineCount := 1 + nextEntry.addendaCount()
 				if conditions.MaxLines > 0 {
@@ -716,7 +778,7 @@ func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
 
 			merge:
 				// Add the entry to the current batch
-				batch.AddEntry(nextEntry)
+				batch.AddEntry(nextBatch.numberEntry(nextEntry, batch.GetEntries()))
 
 				currentFileLineCount += 1 + nextEntry.addendaCount()
 				currentFileDebitAmount, currentFileCreditAmount = addEntryAmount(currentFileDebitAmount, currentFileCreditAmount, nextEntry.Amount, creditOrDebit(nextEntry.TransactionCode))
@@ -759,9 +821,7 @@ func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
 			currentFileLineCount += 2 // IATBatchHeader, BatchControl
 
 			// add each IAT entry detail
-			for it := nextBatch.entries.Iterator(); it.Valid(); it.Next() {
-				nextEntry := it.Value()
-
+			for _, nextEntry := range orderEntries(nextBatch.entries, nextBatch.header.ODFIIdentificationField(), nextBatch.validateOpts) {
 				// Check if we're going to exceed the merge conditions before adding the entry
 				entryLineCount := 1 + nextEntry.addendaCount()
 				if conditions.MaxLines > 0 {
@@ -828,7 +888,7 @@ func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
 
 			iatMerge:
 				// Add the entry to the current batch
-				iatBatch.AddEntry(nextEntry)
+				iatBatch.AddEntry(nextBatch.numberEntry(nextEntry, iatBatch.Entries))
 
 				currentFileLineCount += 1 + nextEntry.addendaCount()
 				currentFileDebitAmount, currentFileCreditAmount = addEntryAmount(currentFileDebitAmount, currentFileCreditAmount, nextEntry.Amount, creditOrDebit(nextEntry.TransactionCode))
@@ -864,12 +924,43 @@ type batch struct {
 	validateOpts *ValidateOpts
 }
 
+// numberEntry returns the entry with the trace number it has after the ones already added to a merged batch.
+// A short trace number is padded in a copy, because the incoming file may still be in use.
+func (b *batch) numberEntry(entry *EntryDetail, added []*EntryDetail) *EntryDetail {
+	if replacesTraceNumber(entry, b.header.ODFIIdentificationField(), b.validateOpts) {
+		entry.SetTraceNumber(b.header.ODFIIdentification, nextSequence(added))
+		return entry
+	}
+	padded := padTraceNumber(entry.TraceNumber)
+	if padded == entry.TraceNumber {
+		return entry
+	}
+	numbered := *entry
+	numbered.TraceNumber = padded
+	return &numbered
+}
+
 // iatBatch contains an IATBatchHeader and tree of IAT entries sorted by TraceNumber,
 // which allows for faster lookup and insertion into an ACH file
 type iatBatch struct {
 	header       IATBatchHeader
 	entries      *treemap.TreeMap[string, *IATEntryDetail]
 	validateOpts *ValidateOpts
+}
+
+// numberEntry does the same as batch.numberEntry
+func (b *iatBatch) numberEntry(entry *IATEntryDetail, added []*IATEntryDetail) *IATEntryDetail {
+	if replacesTraceNumber(entry, b.header.ODFIIdentificationField(), b.validateOpts) {
+		entry.SetTraceNumber(b.header.ODFIIdentification, nextSequence(added))
+		return entry
+	}
+	padded := padTraceNumber(entry.TraceNumber)
+	if padded == entry.TraceNumber {
+		return entry
+	}
+	numbered := *entry
+	numbered.TraceNumber = padded
+	return &numbered
 }
 
 // pickOutFile will search for an existing outFile matching the FileHeader Origin and Destination.

@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/igrmk/treemap/v2"
@@ -1426,4 +1427,177 @@ func TestMergeFiles__ValidateOptsOfFirstFile(t *testing.T) {
 
 	_, err = MergeFiles([]*File{newFile(t, 1, nil), newFile(t, 2, bypass)})
 	require.ErrorContains(t, err, "AddendaCount")
+}
+
+func TestMergeFiles__ShortTraceNumber(t *testing.T) {
+	newFile := func(traceNumber string) *File {
+		entry := mockPPDEntryDetail()
+		entry.TraceNumber = traceNumber
+		batch := NewBatchPPD(mockBatchPPDHeader())
+		batch.AddEntry(entry)
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.AddBatch(batch)
+		return file
+	}
+	_, err := MergeFiles([]*File{newFile("121042880000001"), newFile("2")})
+	require.NoError(t, err)
+}
+
+func TestMergeFiles__ReplacedTraceNumbers(t *testing.T) {
+	// Without options that keep them, trace numbers of another ODFI (also short ones) are replaced. The
+	// new ones must be unique and ascending together with the ones that are kept, in any file order.
+	const ppdODFI, iatODFI = "12104288", "23138010"
+
+	newFile := func(odfi, traceNumber string, opts *ValidateOpts) *File {
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.SetValidation(opts)
+		if odfi == ppdODFI {
+			entry := mockPPDEntryDetail()
+			entry.TraceNumber = traceNumber
+			batch := NewBatchPPD(mockBatchPPDHeader())
+			batch.AddEntry(entry)
+			file.AddBatch(batch)
+		} else {
+			entry := mockIATEntryDetailWithAddendas()
+			entry.TraceNumber = traceNumber
+			batch := NewIATBatch(mockIATBatchHeaderFF())
+			batch.AddEntry(entry)
+			file.AddIATBatch(batch)
+		}
+		return file
+	}
+	// traceNumbers returns the trace numbers of each batch, in all files
+	traceNumbers := func(files []*File) (out [][]string) {
+		for _, file := range files {
+			for _, batch := range file.Batches {
+				var got []string
+				for _, entry := range batch.GetEntries() {
+					got = append(got, entry.TraceNumber)
+				}
+				out = append(out, got)
+			}
+			for _, batch := range file.IATBatches {
+				var got []string
+				for _, entry := range batch.Entries {
+					got = append(got, entry.TraceNumber)
+				}
+				out = append(out, got)
+			}
+		}
+		return out
+	}
+	var permutations func(in []string) [][]string
+	permutations = func(in []string) [][]string {
+		if len(in) < 2 {
+			return [][]string{in}
+		}
+		var out [][]string
+		for i := range in {
+			rest := slices.Delete(slices.Clone(in), i, i+1)
+			for _, p := range permutations(rest) {
+				out = append(out, append([]string{in[i]}, p...))
+			}
+		}
+		return out
+	}
+
+	bypass := &ValidateOpts{BypassOriginValidation: true}
+	custom := &ValidateOpts{CustomTraceNumbers: true}
+
+	cases := []struct {
+		name     string
+		in       []string // ODFI stands for the ODFI of the batch
+		opts     *ValidateOpts
+		optsOnly string // only the file with this trace number has opts
+		maxLines int
+		want     [][]string
+	}{
+		{name: "short after kept", in: []string{"ODFI0000001", "2"}, want: [][]string{{"ODFI0000001", "ODFI0000002"}}},
+		{name: "short sorts before kept as text", in: []string{"ODFI0000001", "10"}, want: [][]string{{"ODFI0000001", "ODFI0000002"}}},
+		{name: "free number before kept", in: []string{"ODFI0000002", "1"}, want: [][]string{{"ODFI0000001", "ODFI0000002"}}},
+		{name: "kept is not the first number", in: []string{"ODFI0000005", "2"}, want: [][]string{{"ODFI0000001", "ODFI0000005"}}},
+		{name: "several short", in: []string{"ODFI0000001", "10", "2", "3"}, want: [][]string{{"ODFI0000001", "ODFI0000002", "ODFI0000003", "ODFI0000004"}}},
+		{name: "several short, several kept", in: []string{"ODFI0000002", "ODFI0000007", "2", "3"}, want: [][]string{{"ODFI0000001", "ODFI0000002", "ODFI0000007", "ODFI0000008"}}},
+		{name: "only short", in: []string{"10", "2"}, want: [][]string{{"ODFI0000001", "ODFI0000002"}}},
+		{name: "duplicate short", in: []string{"ODFI0000001", "2", "2"}, want: [][]string{{"ODFI0000001", "ODFI0000002"}, {"ODFI0000001"}}},
+		{name: "duplicate after padding", in: []string{"ODFI0000001", "2", "000000000000002"}, want: [][]string{{"ODFI0000001", "ODFI0000002"}, {"ODFI0000001"}}},
+		{name: "duplicate kept", in: []string{"ODFI0000001", "ODFI0000001", "2"}, want: [][]string{{"ODFI0000001", "ODFI0000002"}, {"ODFI0000001"}}},
+		{name: "lower and higher ODFI", in: []string{"ODFI0000005", "011000010000001", "987654320000001"}, want: [][]string{{"ODFI0000001", "ODFI0000005", "ODFI0000006"}}},
+		{name: "new batch after MaxLines", in: []string{"ODFI0000001", "ODFI0000002", "2", "3"}, maxLines: 2, want: [][]string{{"ODFI0000001", "ODFI0000002"}, {"ODFI0000001", "ODFI0000002"}}},
+		{name: "BypassOriginValidation", in: []string{"ODFI0000001", "2"}, opts: bypass, want: [][]string{{"000000000000002", "ODFI0000001"}}},
+		{name: "CustomTraceNumbers", in: []string{"ODFI0000001", "2"}, opts: custom, want: [][]string{{"000000000000002", "ODFI0000001"}}},
+		{name: "one file with options", in: []string{"ODFI0000001", "2", "987654320000009"}, opts: bypass, optsOnly: "987654320000009",
+			want: [][]string{{"000000000000002", "ODFI0000001", "987654320000009"}}},
+	}
+	for _, odfi := range []string{ppdODFI, iatODFI} {
+		for _, tc := range cases {
+			for _, in := range permutations(tc.in) {
+				t.Run(fmt.Sprintf("%s/%s/%s", odfi, tc.name, strings.Join(in, ",")), func(t *testing.T) {
+					var files []*File
+					for _, traceNumber := range in {
+						opts := tc.opts
+						if tc.optsOnly != "" && tc.optsOnly != traceNumber {
+							opts = nil
+						}
+						files = append(files, newFile(odfi, strings.Replace(traceNumber, "ODFI", odfi, 1), opts))
+					}
+					var conditions Conditions
+					if tc.maxLines > 0 {
+						entryLines := 1
+						if odfi == iatODFI {
+							entryLines = 1 + files[0].IATBatches[0].Entries[0].addendaCount()
+						}
+						conditions.MaxLines = 4 + tc.maxLines*entryLines
+					}
+
+					out, err := MergeFilesWith(files, conditions)
+					require.NoError(t, err)
+					for _, file := range out {
+						require.NoError(t, file.Validate())
+					}
+
+					var want [][]string
+					for _, batch := range tc.want {
+						var w []string
+						for _, traceNumber := range batch {
+							w = append(w, strings.Replace(traceNumber, "ODFI", odfi, 1))
+						}
+						want = append(want, w)
+					}
+					require.Equal(t, want, traceNumbers(out))
+				})
+			}
+		}
+	}
+}
+
+func TestMergeFiles__PaddingKeepsInput(t *testing.T) {
+	// Short trace numbers are only padded in the merged file. The incoming file may still be in use.
+	opts := &ValidateOpts{BypassOriginValidation: true}
+
+	ppd := mockPPDEntryDetail()
+	ppd.TraceNumber = "42"
+	batch := NewBatchPPD(mockBatchPPDHeader())
+	batch.AddEntry(ppd)
+
+	iat := mockIATEntryDetailWithAddendas()
+	iat.TraceNumber = "42"
+	iatBatch := NewIATBatch(mockIATBatchHeaderFF())
+	iatBatch.AddEntry(iat)
+
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(opts)
+	file.AddBatch(batch)
+	file.AddIATBatch(iatBatch)
+
+	out, err := MergeFiles([]*File{file})
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Equal(t, "000000000000042", out[0].Batches[0].GetEntries()[0].TraceNumber)
+	require.Equal(t, "000000000000042", out[0].IATBatches[0].Entries[0].TraceNumber)
+	require.Equal(t, "42", ppd.TraceNumber)
+	require.Equal(t, "42", iat.TraceNumber)
 }
