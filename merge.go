@@ -536,6 +536,8 @@ func (outf *outFile) add(incoming *File) error {
 						validateOpts: incomingValidateOpts,
 					}
 					outFile.batches = append(outFile.batches, current)
+				} else {
+					current.validateOpts = current.validateOpts.merge(incomingValidateOpts)
 				}
 			}
 			current.entries.Set(entry.TraceNumber, entry)
@@ -564,6 +566,8 @@ func (outf *outFile) add(incoming *File) error {
 						validateOpts: incomingValidateOpts,
 					}
 					outFile.iatBatches = append(outFile.iatBatches, current)
+				} else {
+					current.validateOpts = current.validateOpts.merge(incomingValidateOpts)
 				}
 			}
 			current.entries.Set(entry.TraceNumber, entry)

@@ -1092,3 +1092,89 @@ func TestMergeFiles__BatchHeaderFields(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeFiles__ValidateOptsKeepTraceNumbers(t *testing.T) {
+	// The second file only validates with its own ValidateOpts, because its TraceNumber
+	// starts with another ODFI. Merging must keep both TraceNumbers in either file order.
+	newPPDFile := func(t *testing.T, traceNumber string, opts *ValidateOpts) *File {
+		t.Helper()
+
+		entry := mockPPDEntryDetail()
+		entry.TraceNumber = traceNumber
+
+		batch := NewBatchPPD(mockBatchPPDHeader())
+		batch.SetValidation(opts)
+		batch.AddEntry(entry)
+		require.NoError(t, batch.Create())
+
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.AddBatch(batch)
+		file.SetValidation(opts)
+		require.NoError(t, file.Create())
+		return file
+	}
+	newIATFile := func(t *testing.T, traceNumber string, opts *ValidateOpts) *File {
+		t.Helper()
+
+		entry := mockIATEntryDetailWithAddendas()
+		entry.TraceNumber = traceNumber
+
+		batch := NewIATBatch(mockIATBatchHeaderFF())
+		batch.SetValidation(opts)
+		batch.AddEntry(entry)
+		require.NoError(t, batch.Create())
+
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.AddIATBatch(batch)
+		file.SetValidation(opts)
+		require.NoError(t, file.Create())
+		return file
+	}
+
+	cases := []struct {
+		name         string
+		newFile      func(t *testing.T, traceNumber string, opts *ValidateOpts) *File
+		opts         *ValidateOpts
+		traceNumbers []string // without opts, with opts
+	}{
+		{"PPD BypassOriginValidation", newPPDFile, &ValidateOpts{BypassOriginValidation: true}, []string{"121042880000001", "987654320000009"}},
+		{"PPD CustomTraceNumbers", newPPDFile, &ValidateOpts{CustomTraceNumbers: true}, []string{"121042880000001", "987654320000009"}},
+		{"IAT BypassOriginValidation", newIATFile, &ValidateOpts{BypassOriginValidation: true}, []string{"231380100000001", "987654320000009"}},
+		{"IAT CustomTraceNumbers", newIATFile, &ValidateOpts{CustomTraceNumbers: true}, []string{"231380100000001", "987654320000009"}},
+	}
+	for _, tc := range cases {
+		for _, optsFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/optsFirst=%v", tc.name, optsFirst), func(t *testing.T) {
+				files := []*File{
+					tc.newFile(t, tc.traceNumbers[0], nil),
+					tc.newFile(t, tc.traceNumbers[1], tc.opts),
+				}
+				if optsFirst {
+					slices.Reverse(files)
+				}
+
+				out, err := MergeFiles(files)
+				require.NoError(t, err)
+				require.Len(t, out, 1)
+				require.Len(t, out[0].Batches, len(files[0].Batches))
+				require.Len(t, out[0].IATBatches, len(files[0].IATBatches))
+
+				var got []string
+				for _, batch := range out[0].Batches {
+					for _, entry := range batch.GetEntries() {
+						got = append(got, entry.TraceNumber)
+					}
+				}
+				for _, batch := range out[0].IATBatches {
+					for _, entry := range batch.Entries {
+						got = append(got, entry.TraceNumber)
+					}
+				}
+				require.Equal(t, tc.traceNumbers, got)
+				require.NoError(t, out[0].Validate())
+			})
+		}
+	}
+}
