@@ -20,6 +20,7 @@ package ach
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -330,8 +331,19 @@ func TestControlTotals_Tampered(t *testing.T) {
 
 			file, err := NewReader(strings.NewReader(contents)).Read()
 			if tc.readErr != nil {
-				require.True(t, base.Has(err, tc.readErr), "got %v", err)
-				require.ErrorContains(t, err, tc.field)
+				// base.Has only compares error types, so take out the batch error and compare its values.
+				var errs base.ErrorList
+				require.ErrorAs(t, err, &errs)
+				var batchErrs []BatchError
+				for _, e := range errs {
+					var batchErr *BatchError
+					if errors.As(e, &batchErr) {
+						batchErrs = append(batchErrs, *batchErr)
+					}
+				}
+				require.Len(t, batchErrs, 1, "got %v", err)
+				require.Equal(t, tc.field, batchErrs[0].FieldName)
+				require.Equal(t, tc.readErr, batchErrs[0].Err)
 				return
 			}
 			// The reader checks each batch. File totals are checked by Validate.
