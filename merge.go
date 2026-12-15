@@ -29,6 +29,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/igrmk/treemap/v2"
 	"golang.org/x/sync/errgroup"
@@ -527,7 +528,8 @@ func (outf *outFile) add(incoming *File) error {
 			if entry == nil {
 				continue
 			}
-			if current == nil || current.entries.Contains(entry.TraceNumber) {
+			entry.TraceNumber = padTraceNumber(entry.TraceNumber)
+			if current == nil || current.entries.Contains(entry.TraceNumberField()) {
 				current = findOutBatch(bh, outFile.batches, entry)
 				if current == nil {
 					current = &batch{
@@ -540,7 +542,7 @@ func (outf *outFile) add(incoming *File) error {
 					current.validateOpts = keepTraceNumbers(current.validateOpts, incomingValidateOpts)
 				}
 			}
-			current.entries.Set(entry.TraceNumber, entry)
+			current.entries.Set(entry.TraceNumberField(), entry)
 		}
 	}
 
@@ -557,7 +559,8 @@ func (outf *outFile) add(incoming *File) error {
 			if entry == nil {
 				continue
 			}
-			if current == nil || current.entries.Contains(entry.TraceNumber) {
+			entry.TraceNumber = padTraceNumber(entry.TraceNumber)
+			if current == nil || current.entries.Contains(entry.TraceNumberField()) {
 				current = findOutIATBatch(ibh, outFile.iatBatches, entry)
 				if current == nil {
 					current = &iatBatch{
@@ -570,7 +573,7 @@ func (outf *outFile) add(incoming *File) error {
 					current.validateOpts = keepTraceNumbers(current.validateOpts, incomingValidateOpts)
 				}
 			}
-			current.entries.Set(entry.TraceNumber, entry)
+			current.entries.Set(entry.TraceNumberField(), entry)
 		}
 	}
 
@@ -586,6 +589,16 @@ func keepTraceNumbers(current, incoming *ValidateOpts) *ValidateOpts {
 		return current
 	}
 	return current.merge(&ValidateOpts{BypassOriginValidation: true})
+}
+
+// padTraceNumber adds the leading zeros that a trace number is written with. Batches are sorted by the
+// written value, but Batch.Create compares the original ones. An empty trace number is kept, so that
+// it's still reported as missing.
+func padTraceNumber(traceNumber string) string {
+	if traceNumber == "" {
+		return ""
+	}
+	return strings.Repeat("0", max(0, 15-utf8.RuneCountInString(traceNumber))) + traceNumber
 }
 
 func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
@@ -888,7 +901,7 @@ func findOutBatch(bh *BatchHeader, batches []*batch, entry *EntryDetail) *batch 
 			// Make sure this batch doesn't contain the TraceNumber already
 			var found bool
 			if entry != nil {
-				found = batches[i].entries.Contains(entry.TraceNumber)
+				found = batches[i].entries.Contains(entry.TraceNumberField())
 			}
 			if !found {
 				return batches[i]
@@ -915,7 +928,7 @@ func findOutIATBatch(bh *IATBatchHeader, batches []*iatBatch, entry *IATEntryDet
 			// Make sure this batch doesn't contain the TraceNumber already
 			var found bool
 			if entry != nil {
-				found = batches[i].entries.Contains(entry.TraceNumber)
+				found = batches[i].entries.Contains(entry.TraceNumberField())
 			}
 			if !found {
 				return batches[i]

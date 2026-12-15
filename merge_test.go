@@ -621,7 +621,7 @@ func TestMergeFilesHelpers(t *testing.T) {
 		require.Equal(t, batches[0], output)
 
 		// add an entry to the batch
-		traceNumber := "123456780000000001"
+		traceNumber := "123456780000001"
 		batches[0].entries.Set(traceNumber, &EntryDetail{
 			ID:          "1",
 			TraceNumber: traceNumber,
@@ -1273,4 +1273,157 @@ func TestMergeFiles__ValidateOptsKeepChecks(t *testing.T) {
 			require.Nil(t, files[0].GetValidation())
 		})
 	}
+}
+
+func TestMergeFiles__ValidateOptsTraceNumberLength(t *testing.T) {
+	// A trace number is written with exactly 15 characters, so merging has to compare it that way.
+	newPPDFile := func(t *testing.T, traceNumber string, opts *ValidateOpts) *File {
+		t.Helper()
+		entry := mockPPDEntryDetail()
+		entry.TraceNumber = traceNumber
+		batch := NewBatchPPD(mockBatchPPDHeader())
+		batch.SetValidation(opts)
+		batch.AddEntry(entry)
+
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.AddBatch(batch)
+		file.SetValidation(opts)
+		return file
+	}
+	newIATFile := func(t *testing.T, traceNumber string, opts *ValidateOpts) *File {
+		t.Helper()
+		entry := mockIATEntryDetailWithAddendas()
+		entry.TraceNumber = traceNumber
+		batch := NewIATBatch(mockIATBatchHeaderFF())
+		batch.SetValidation(opts)
+		batch.AddEntry(entry)
+
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.AddIATBatch(batch)
+		file.SetValidation(opts)
+		return file
+	}
+
+	kinds := []struct {
+		name   string
+		strict string // trace number of the file without ValidateOpts
+		create func(t *testing.T, traceNumber string, opts *ValidateOpts) *File
+	}{
+		{"PPD", "121042880000001", newPPDFile},
+		{"IAT", "231380100000001", newIATFile},
+	}
+	options := []struct {
+		name string
+		opts *ValidateOpts
+	}{
+		{"BypassOriginValidation", &ValidateOpts{BypassOriginValidation: true}},
+		{"CustomTraceNumbers", &ValidateOpts{CustomTraceNumbers: true}},
+	}
+	cases := []struct {
+		name         string
+		traceNumbers []string
+		written      []string
+	}{
+		{"same after padding", []string{"42", "000000000000042"}, []string{"000000000000042", "000000000000042"}},
+		{"same after cutting", []string{"9999999999999991", "9999999999999992"}, []string{"999999999999999", "999999999999999"}},
+		{"order after padding", []string{"10", "2"}, []string{"000000000000010", "000000000000002"}},
+		{"zero", []string{"0"}, []string{"000000000000000"}},
+	}
+	for _, kind := range kinds {
+		for _, option := range options {
+			for _, tc := range cases {
+				for _, optsFirst := range []bool{false, true} {
+					t.Run(fmt.Sprintf("%s/%s/%s/optsFirst=%v", kind.name, option.name, tc.name, optsFirst), func(t *testing.T) {
+						var files []*File
+						for _, traceNumber := range tc.traceNumbers {
+							files = append(files, kind.create(t, traceNumber, option.opts))
+						}
+						strict := kind.create(t, kind.strict, nil)
+						if optsFirst {
+							files = append(files, strict)
+						} else {
+							files = append([]*File{strict}, files...)
+						}
+
+						out, err := MergeFiles(files)
+						require.NoError(t, err)
+						require.Len(t, out, 1)
+
+						var batches [][]string
+						for _, batch := range out[0].Batches {
+							var written []string
+							for _, entry := range batch.GetEntries() {
+								written = append(written, entry.TraceNumberField())
+							}
+							batches = append(batches, written)
+						}
+						for _, batch := range out[0].IATBatches {
+							var written []string
+							for _, entry := range batch.Entries {
+								written = append(written, entry.TraceNumberField())
+							}
+							batches = append(batches, written)
+						}
+						for _, written := range batches {
+							for i := 1; i < len(written); i++ {
+								require.Less(t, written[i-1], written[i], "must be unique and ascending in a batch")
+							}
+						}
+						require.ElementsMatch(t, append([]string{kind.strict}, tc.written...), slices.Concat(batches...))
+					})
+				}
+			}
+		}
+	}
+
+	// An entry without a trace number isn't valid with these options either, so there is nothing to keep.
+	for _, optsFirst := range []bool{false, true} {
+		t.Run(fmt.Sprintf("blank/optsFirst=%v", optsFirst), func(t *testing.T) {
+			blank := newPPDFile(t, "", &ValidateOpts{CustomTraceNumbers: true})
+			require.ErrorContains(t, blank.Batches[0].Create(), "TraceNumber")
+
+			files := []*File{newPPDFile(t, "121042880000005", nil), blank}
+			if optsFirst {
+				slices.Reverse(files)
+			}
+			_, err := MergeFiles(files)
+			require.ErrorContains(t, err, "TraceNumber")
+		})
+	}
+}
+
+func TestMergeFiles__ValidateOptsOfFirstFile(t *testing.T) {
+	// The file that starts a batch gives it all of its ValidateOpts. Its own entries may need them,
+	// so with BypassBatchValidation the entries added by a later file aren't checked by the merge.
+	newFile := func(t *testing.T, seq int, opts *ValidateOpts) *File {
+		t.Helper()
+		entry := mockPPDEntryDetail()
+		entry.SetTraceNumber(mockBatchPPDHeader().ODFIIdentification, seq)
+		entry.AddendaRecordIndicator = 1
+		entry.AddAddenda05(mockAddenda05())
+		entry.AddAddenda05(mockAddenda05()) // PPD allows one
+		batch := NewBatchPPD(mockBatchPPDHeader())
+		batch.SetValidation(opts)
+		batch.AddEntry(entry)
+
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.AddBatch(batch)
+		file.SetValidation(opts)
+		return file
+	}
+
+	bypass := &ValidateOpts{BypassBatchValidation: true}
+	require.ErrorContains(t, newFile(t, 2, nil).Batches[0].Create(), "AddendaCount")
+
+	out, err := MergeFiles([]*File{newFile(t, 1, bypass), newFile(t, 2, nil)})
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Len(t, out[0].Batches, 1)
+	require.Len(t, out[0].Batches[0].GetEntries(), 2)
+
+	_, err = MergeFiles([]*File{newFile(t, 1, nil), newFile(t, 2, bypass)})
+	require.ErrorContains(t, err, "AddendaCount")
 }
