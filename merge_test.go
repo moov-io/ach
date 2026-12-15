@@ -1711,3 +1711,34 @@ func TestEntryDetail__withTraceNumber(t *testing.T) {
 	require.Equal(t, want, entry.withTraceNumber("121042880000007"))
 	require.Equal(t, newEntry(), entry)
 }
+
+func TestMergeFiles__ReplacingKeepsInputAddenda(t *testing.T) {
+	// Batch.Create writes the sequence of the new trace number in the addenda records
+	ppd := mockPPDEntryDetail()
+	ppd.TraceNumber = "011000010000042"
+	ppd.AddendaRecordIndicator = 1
+	addenda05 := mockAddenda05()
+	addenda05.EntryDetailSequenceNumber = 42
+	ppd.AddAddenda05(addenda05)
+	batch := NewBatchPPD(mockBatchPPDHeader())
+	batch.AddEntry(ppd)
+
+	iat := mockIATEntryDetailWithAddendas()
+	iat.TraceNumber = "011000010000042"
+	iat.Addenda10.EntryDetailSequenceNumber = 42
+	iatBatch := NewIATBatch(mockIATBatchHeaderFF())
+	iatBatch.AddEntry(iat)
+
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.AddBatch(batch)
+	file.AddIATBatch(iatBatch)
+
+	out, err := MergeFiles([]*File{file})
+	require.NoError(t, err)
+	require.Len(t, out, 1)
+	require.Equal(t, 1, out[0].Batches[0].GetEntries()[0].Addenda05[0].EntryDetailSequenceNumber)
+	require.Equal(t, 1, out[0].IATBatches[0].Entries[0].Addenda10.EntryDetailSequenceNumber)
+	require.Equal(t, 42, ppd.Addenda05[0].EntryDetailSequenceNumber)
+	require.Equal(t, 42, iat.Addenda10.EntryDetailSequenceNumber)
+}

@@ -944,48 +944,36 @@ func (b *iatBatch) numberEntries(entries []*IATEntryDetail) {
 func (ed *EntryDetail) traceNumber() string       { return ed.TraceNumber }
 func (iatEd *IATEntryDetail) traceNumber() string { return iatEd.TraceNumber }
 
-// withTraceNumber returns a copy of the entry with another trace number. Like SetTraceNumber, it also
-// changes the addenda records that repeat the trace number of the entry, which are copied too.
+// withTraceNumber returns a copy of the entry with another trace number. The addenda records are copied too,
+// because the ones that repeat the trace number change here, and Batch.Create sets the sequence of others.
 func (ed *EntryDetail) withTraceNumber(traceNumber string) *EntryDetail {
-	out := *ed
+	out := cloneSegmentEntryDetail(ed)
 	out.TraceNumber = traceNumber
-	if ed.Addenda02 != nil {
-		addenda := *ed.Addenda02
-		addenda.TraceNumber = traceNumber
-		out.Addenda02 = &addenda
+	if out.Addenda02 != nil {
+		out.Addenda02.TraceNumber = traceNumber
 	}
-	if ed.Addenda98 != nil {
-		addenda := *ed.Addenda98
-		addenda.TraceNumber = traceNumber
-		out.Addenda98 = &addenda
+	if out.Addenda98 != nil {
+		out.Addenda98.TraceNumber = traceNumber
 	}
-	if ed.Addenda98Refused != nil {
-		addenda := *ed.Addenda98Refused
-		addenda.TraceNumber = traceNumber
-		out.Addenda98Refused = &addenda
+	if out.Addenda98Refused != nil {
+		out.Addenda98Refused.TraceNumber = traceNumber
 	}
-	if ed.Addenda99 != nil {
-		addenda := *ed.Addenda99
-		addenda.TraceNumber = traceNumber
-		out.Addenda99 = &addenda
+	if out.Addenda99 != nil {
+		out.Addenda99.TraceNumber = traceNumber
 	}
-	if ed.Addenda99Contested != nil {
-		addenda := *ed.Addenda99Contested
-		addenda.TraceNumber = traceNumber
-		out.Addenda99Contested = &addenda
+	if out.Addenda99Contested != nil {
+		out.Addenda99Contested.TraceNumber = traceNumber
 	}
-	if ed.Addenda99Dishonored != nil {
-		addenda := *ed.Addenda99Dishonored
-		addenda.TraceNumber = traceNumber
-		out.Addenda99Dishonored = &addenda
+	if out.Addenda99Dishonored != nil {
+		out.Addenda99Dishonored.TraceNumber = traceNumber
 	}
-	return &out
+	return out
 }
 
 func (iatEd *IATEntryDetail) withTraceNumber(traceNumber string) *IATEntryDetail {
-	out := *iatEd
+	out := cloneSegmentIATEntryDetail(iatEd)
 	out.TraceNumber = traceNumber
-	return &out
+	return out
 }
 
 // pickOutFile will search for an existing outFile matching the FileHeader Origin and Destination.
