@@ -1178,3 +1178,99 @@ func TestMergeFiles__ValidateOptsKeepTraceNumbers(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeFiles__ValidateOptsKeepChecks(t *testing.T) {
+	// The second file's ValidateOpts let it skip checks. The first file has none, so the batch
+	// they share must still be checked, also when the TraceNumbers of the second file are kept.
+	newPPDFile := func(t *testing.T, addenda05, indicator int, opts *ValidateOpts) *File {
+		t.Helper()
+
+		entry := mockPPDEntryDetail()
+		switch {
+		case opts == nil:
+			entry.TraceNumber = "121042880000001"
+		case opts.BypassOriginValidation || opts.CustomTraceNumbers:
+			entry.TraceNumber = "987654320000009"
+		default:
+			// Create would number this entry 1, which then goes into a batch of its own
+			entry.TraceNumber = "121042880000002"
+		}
+		for i := 0; i < addenda05; i++ {
+			entry.AddAddenda05(mockAddenda05())
+		}
+		entry.AddendaRecordIndicator = indicator
+
+		batch := NewBatchPPD(mockBatchPPDHeader())
+		batch.SetValidation(opts)
+		batch.AddEntry(entry)
+		require.NoError(t, batch.Create())
+
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.AddBatch(batch)
+		file.SetValidation(opts)
+		require.NoError(t, file.Create())
+		return file
+	}
+	newIATFile := func(t *testing.T, addenda17, indicator int, opts *ValidateOpts) *File {
+		t.Helper()
+
+		entry := mockIATEntryDetailWithAddendas()
+		switch {
+		case opts == nil:
+			entry.TraceNumber = "231380100000001"
+		case opts.BypassOriginValidation || opts.CustomTraceNumbers:
+			entry.TraceNumber = "987654320000009"
+		default:
+			// Create would number this entry 1, which then goes into a batch of its own
+			entry.TraceNumber = "231380100000002"
+		}
+		for i := 0; i < addenda17; i++ {
+			entry.AddAddenda17(mockAddenda17())
+		}
+		entry.AddendaRecordIndicator = indicator
+
+		batch := NewIATBatch(mockIATBatchHeaderFF())
+		batch.SetValidation(opts)
+		batch.AddEntry(entry)
+		require.NoError(t, batch.Create())
+
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.AddIATBatch(batch)
+		file.SetValidation(opts)
+		require.NoError(t, file.Create())
+		return file
+	}
+
+	ppd := func(t *testing.T, addenda05, indicator int, opts *ValidateOpts) []*File {
+		return []*File{newPPDFile(t, 0, 0, nil), newPPDFile(t, addenda05, indicator, opts)}
+	}
+	iat := func(t *testing.T, addenda17, indicator int, opts *ValidateOpts) []*File {
+		return []*File{newIATFile(t, 0, 1, nil), newIATFile(t, addenda17, indicator, opts)}
+	}
+
+	cases := []struct {
+		name      string
+		files     func(t *testing.T, addenda, indicator int, opts *ValidateOpts) []*File
+		addenda   int
+		indicator int
+		opts      *ValidateOpts
+		wantErr   string
+	}{
+		{"PPD addenda count", ppd, 2, 1, &ValidateOpts{BypassBatchValidation: true}, "AddendaCount"},
+		{"PPD addenda count, keep trace number", ppd, 2, 1, &ValidateOpts{BypassBatchValidation: true, BypassOriginValidation: true}, "AddendaCount"},
+		{"PPD addenda indicator", ppd, 1, 0, &ValidateOpts{CustomTraceNumbers: true}, "AddendaRecordIndicator"},
+		{"IAT addenda count", iat, 3, 1, &ValidateOpts{BypassBatchValidation: true}, "Addenda17"},
+		{"IAT addenda count, keep trace number", iat, 3, 1, &ValidateOpts{BypassBatchValidation: true, BypassOriginValidation: true}, "Addenda17"},
+		{"IAT addenda indicator", iat, 0, 2, &ValidateOpts{CustomTraceNumbers: true}, "AddendaRecordIndicator"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			files := tc.files(t, tc.addenda, tc.indicator, tc.opts)
+			_, err := MergeFiles(files)
+			require.ErrorContains(t, err, tc.wantErr)
+			require.Nil(t, files[0].GetValidation())
+		})
+	}
+}

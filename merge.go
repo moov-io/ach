@@ -537,7 +537,7 @@ func (outf *outFile) add(incoming *File) error {
 					}
 					outFile.batches = append(outFile.batches, current)
 				} else {
-					current.validateOpts = current.validateOpts.merge(incomingValidateOpts)
+					current.validateOpts = keepTraceNumbers(current.validateOpts, incomingValidateOpts)
 				}
 			}
 			current.entries.Set(entry.TraceNumber, entry)
@@ -567,7 +567,7 @@ func (outf *outFile) add(incoming *File) error {
 					}
 					outFile.iatBatches = append(outFile.iatBatches, current)
 				} else {
-					current.validateOpts = current.validateOpts.merge(incomingValidateOpts)
+					current.validateOpts = keepTraceNumbers(current.validateOpts, incomingValidateOpts)
 				}
 			}
 			current.entries.Set(entry.TraceNumber, entry)
@@ -575,6 +575,17 @@ func (outf *outFile) add(incoming *File) error {
 	}
 
 	return nil
+}
+
+// keepTraceNumbers returns the ValidateOpts of a batch that entries from another file are added to.
+// Batch.Create assigns new trace numbers unless it's told to accept ones from another ODFI, so that is
+// carried over. CustomTraceNumbers becomes BypassOriginValidation, because it also skips other checks.
+// None of the incoming file's other options apply, so the batch is still checked for them.
+func keepTraceNumbers(current, incoming *ValidateOpts) *ValidateOpts {
+	if incoming == nil || (!incoming.BypassOriginValidation && !incoming.CustomTraceNumbers) {
+		return current
+	}
+	return current.merge(&ValidateOpts{BypassOriginValidation: true})
 }
 
 func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
