@@ -46,6 +46,8 @@ import (
 //	      hash    58380308 + 35242298 + 12104288 = 105726894
 //	      entry and addenda records 3 + 3 + 1 = 7
 //	      lines 2 (file) + 6 (batches) + 7 = 15, so 2 blocks and 5 lines of padding
+//
+// Each line has 94 characters, and some end with spaces. Don't let an editor remove them.
 const handComputedFile = `101 231380104 1210428822612150000A094101Federal Reserve Bank   My Bank Name                   
 5200ACME Corporation                    121042882 PPDPAYROLL         261215   1121042880000001
 6222313801041111111111       0000001001ID-1           Alice Example           0121042880000001
@@ -70,6 +72,9 @@ const handComputedFile = `101 231380104 1210428822612150000A094101Federal Reserv
 
 func readHandComputedFile(t *testing.T) *File {
 	t.Helper()
+	for i, line := range strings.Split(strings.TrimSuffix(handComputedFile, "\n"), "\n") {
+		require.Len(t, line, 94, "line %d of handComputedFile, were trailing spaces removed?", i+1)
+	}
 	file, err := NewReader(strings.NewReader(handComputedFile)).Read()
 	require.NoError(t, err)
 	require.NoError(t, file.Validate())
@@ -260,6 +265,8 @@ func TestControlTotals_Tampered(t *testing.T) {
 	cases := []struct {
 		name     string
 		old, new string
+		// a second change, for cases that need one
+		old2, new2 string
 		// where the change must be noticed, and the calculated and stored values in the error
 		field    string
 		readErr  error
@@ -318,6 +325,7 @@ func TestControlTotals_Tampered(t *testing.T) {
 			// The batch balances again after changing the entry and its control, the file doesn't.
 			name: "entry amount and batch control together",
 			old:  "0000000500ID-6", new: "0000000600ID-6",
+			old2: "0012104288000000000500", new2: "0012104288000000000600",
 			validErr: NewErrFileCalculatedControlEquality("TotalDebitEntryDollarAmountInFile", 3549, 3449),
 		},
 	}
@@ -325,8 +333,9 @@ func TestControlTotals_Tampered(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			require.Equal(t, 1, strings.Count(handComputedFile, tc.old))
 			contents := strings.Replace(handComputedFile, tc.old, tc.new, 1)
-			if tc.name == "entry amount and batch control together" {
-				contents = strings.Replace(contents, "0012104288000000000500", "0012104288000000000600", 1)
+			if tc.old2 != "" {
+				require.Equal(t, 1, strings.Count(contents, tc.old2))
+				contents = strings.Replace(contents, tc.old2, tc.new2, 1)
 			}
 
 			file, err := NewReader(strings.NewReader(contents)).Read()
@@ -419,11 +428,18 @@ func TestMoneyConservation(t *testing.T) {
 			return out
 		}},
 		{"merge into files of one entry", func(t *testing.T, file *File) []*File {
-			// No file has room for a second entry, so each entry gets its own file.
+			// No file has room for a second entry, so each entry gets its own file. 5 lines are the
+			// file header and control, the batch header and control, and the entry. An entry is never
+			// split from its addenda records, so a file with some is longer than the limit.
 			entries := tallyMoney(t, file).count
 			out, err := MergeFilesWith([]*File{file}, Conditions{MaxLines: 5})
 			require.NoError(t, err)
 			require.Len(t, out, entries)
+			for i := range out {
+				sum := tallyMoney(t, out[i])
+				require.Equal(t, 1, sum.count)
+				require.Equal(t, 4+sum.records, lineCount(out[i]))
+			}
 			return out
 		}},
 		{"reverse twice", func(t *testing.T, file *File) []*File {
