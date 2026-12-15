@@ -158,7 +158,14 @@ The `-reverse` flag writes a [reversal](https://moov-io.github.io/ach/reversals/
 $ achcli -reverse=261215 input.ach > reversal.ach
 ```
 
-The output is a Nacha file. Add `-reformat=json` to get JSON. The command prints an error and exits with status `1` if the input file or its reversal is not valid, or if the file has IAT or ADV batches. Like `File.Reversal`, it sets the File Creation Date to the Effective Entry Date, and it reverses every entry in the file.
+The output is a Nacha file. Add `-reformat=json` to get JSON. Like `File.Reversal`, the command sets the File Creation Date to the Effective Entry Date, and it reverses every entry in the file.
+
+The command checks the input file and its reversal. If one of them is not valid, or if the file has IAT or ADV batches, it exits with status `1` and writes nothing to stdout. Errors and the output of `-v` go to stderr.
+
+- You can set validation options with `-validate` or in JSON input. The command refuses `skipAll`, `unequalAddendaCounts` and `bypassBatchValidation`, and also the `-skip-validation` flag.
+- Control records in JSON input must match the batch headers and the entries. Other commands calculate them again when they read JSON, so a file with old control records can fail here. Update the control records, or remove them. The command does not check control records that are not in the JSON.
+- The command does not check the block count, in Nacha or JSON input. The reversal gets a new one.
+- You cannot use `-mask` or `-pretty` flags with `-reverse`.
 
 ## Fix a file
 

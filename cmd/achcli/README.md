@@ -200,7 +200,7 @@ achcli -reverse=261215 input.ach > reversal.ach
 
 Writes a reversal of every entry in the file, with the given Effective Entry Date (`YYMMDD`). Add `-reformat=json` for JSON output. Files with IAT or ADV batches are not supported.
 
-The totals in the file must match its entries, also for JSON input that includes control records. `-skip-validation` and the `skipAll` and `unequalAddendaCounts` options are rejected. With `-v` the extra output goes to stderr.
+Control records must match the batch headers and entries, also in JSON input that includes them. `-skip-validation` and the `skipAll`, `unequalAddendaCounts` and `bypassBatchValidation` options are rejected, and so are `-mask` and `-pretty` flags. Errors and `-v` output go to stderr.
 
 ### Merge and Flatten Files
 

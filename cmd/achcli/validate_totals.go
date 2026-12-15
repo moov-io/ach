@@ -48,7 +48,7 @@ func validateTotalsFlags(v validationMode) error {
 	if *flagSkipValidation {
 		return fmt.Errorf("%s cannot be combined with -skip-validation", v.flag)
 	}
-	if *flagVersion || *flagDiff || *flagFix || *flagMerge || *flagFlatten || *flagUpdateEED != "" || isFlagSet("reverse") ||
+	if *flagVersion || *flagDiff || *flagFix || *flagMerge || *flagFlatten || *flagUpdateEED != "" || reversing ||
 		*flagMask || *flagMaskAccounts || *flagMaskCorrectedData || *flagMaskNames || *flagPretty || *flagPrettyAmounts {
 		return fmt.Errorf("%s cannot be combined with version, transformation or presentation flags", v.flag)
 	}

@@ -42,6 +42,11 @@ var (
 	// Fix commands
 	flagFix       = flag.Bool("fix", false, "Trigger fix tasks")
 	flagUpdateEED = flag.String("update-eed", "", "Set the EffectiveEntryDate to a new value")
+
+	// reversing is true when -reverse was given, also when its value is empty.
+	reversing bool
+	// messages is where errors and -v output go. With -reverse stdout only holds the new file.
+	messages = os.Stdout
 )
 
 func main() {
@@ -57,16 +62,14 @@ func main() {
 		}
 		os.Exit(2)
 	}
+	if isFlagSet("reverse") {
+		reversing = true
+		messages = os.Stderr
+	}
 
 	if v, ok := selectedValidation(); ok {
-		if err := validateTotalsFlags(v); err != nil {
-			fmt.Printf("ERROR: %v\n", err)
-			os.Exit(1)
-		}
-		if err := validateTotalsFiles(v, flag.Args(), readValidationOpts(*flagValidateOpts), *flagReformat); err != nil {
-			fmt.Printf("ERROR: %v\n", err)
-			os.Exit(1)
-		}
+		exitOnError(validateTotalsFlags(v))
+		exitOnError(validateTotalsFiles(v, flag.Args(), readValidationOpts(*flagValidateOpts), *flagReformat))
 		if *flagVerbose && *flagReformat == "" {
 			fmt.Printf("Validated %d ACH file(s)\n", len(flag.Args()))
 		}
@@ -80,6 +83,11 @@ func main() {
 	printVerbose("moov-io/ach:%s cli tool\n", ach.Version)
 
 	args := flag.Args()
+
+	if reversing {
+		exitOnError(reverseFile(*flagReverse, *flagReformat, args, readValidationOpts(*flagValidateOpts)))
+		return
+	}
 
 	// error conditions, verify we're okay for whatever the task at hand is
 	switch {
@@ -102,9 +110,6 @@ func main() {
 
 	// pick our command to do
 	switch {
-	case isFlagSet("reverse"):
-		exitOnError(reverseFile(*flagReverse, *flagReformat, args, validateOpts))
-
 	case *flagDiff:
 		if err := diffFiles(args, validateOpts, maskOptions()); err != nil {
 			fmt.Printf("ERROR: %v\n", err)
@@ -155,21 +160,15 @@ func isFlagSet(name string) bool {
 	return found
 }
 
-// printVerbose prints when -v is set. With -reverse stdout is the new file, so it prints to stderr.
 func printVerbose(format string, args ...any) {
-	if !*flagVerbose {
-		return
+	if *flagVerbose {
+		fmt.Fprintf(messages, format, args...)
 	}
-	out := os.Stdout
-	if isFlagSet("reverse") {
-		out = os.Stderr
-	}
-	fmt.Fprintf(out, format, args...)
 }
 
 func exitOnError(err error) {
 	if err != nil {
-		fmt.Printf("ERROR: %v\n", err)
+		fmt.Fprintf(messages, "ERROR: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -193,15 +192,12 @@ func readValidationOpts(path string) *ach.ValidateOpts {
 
 	if path != "" {
 		// read config file
-		bs, readErr := os.ReadFile(path)
-		if readErr != nil {
-			fmt.Printf("ERROR: reading validate opts failed: %v\n", readErr)
-			os.Exit(1)
+		bs, err := os.ReadFile(path)
+		if err != nil {
+			exitOnError(fmt.Errorf("reading validate opts failed: %w", err))
 		}
-
 		if err := json.Unmarshal(bs, &opts); err != nil {
-			fmt.Printf("ERROR: unmarshal of validate opts failed: %v\n", err)
-			os.Exit(1)
+			exitOnError(fmt.Errorf("unmarshal of validate opts failed: %w", err))
 		}
 		return &opts
 	}

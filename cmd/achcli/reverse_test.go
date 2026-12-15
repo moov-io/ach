@@ -32,17 +32,18 @@ func TestReverseCLI(t *testing.T) {
 	buildOutput, err := build.CombinedOutput()
 	require.NoError(t, err, "%s", buildOutput)
 
-	run := func(t *testing.T, stdin []byte, args ...string) (string, int) {
+	run := func(t *testing.T, stdin []byte, args ...string) (stdout, stderr string, code int) {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), bin, args...)
 		cmd.Stdin = bytes.NewReader(stdin)
-		output, err := cmd.CombinedOutput()
-		if err == nil {
-			return string(output), 0
+		var outBuf, errBuf bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &outBuf, &errBuf
+		if err := cmd.Run(); err != nil {
+			var exitErr *exec.ExitError
+			require.True(t, errors.As(err, &exitErr), "expected an exited CLI, got %v", err)
+			code = exitErr.ExitCode()
 		}
-		var exitErr *exec.ExitError
-		require.True(t, errors.As(err, &exitErr), "expected an exited CLI, got %v: %s", err, output)
-		return string(output), exitErr.ExitCode()
+		return outBuf.String(), errBuf.String(), code
 	}
 
 	// One debit of $2,000.00 and two credits of $1,000.00
@@ -75,8 +76,9 @@ func TestReverseCLI(t *testing.T) {
 	}
 
 	t.Run("nacha", func(t *testing.T) {
-		out, code := run(t, nil, "-reverse=261215", mixed)
-		require.Equal(t, 0, code, out)
+		out, stderr, code := run(t, nil, "-reverse=261215", mixed)
+		require.Equal(t, 0, code, stderr)
+		require.Empty(t, stderr)
 		file, err := ach.NewReader(strings.NewReader(out)).Read()
 		require.NoError(t, err)
 		checkReversal(t, &file)
@@ -87,16 +89,18 @@ func TestReverseCLI(t *testing.T) {
 	})
 
 	t.Run("json from stdin", func(t *testing.T) {
-		out, code := run(t, input, "-reverse=261215", "-reformat=json", "-")
-		require.Equal(t, 0, code, out)
+		out, stderr, code := run(t, input, "-reverse=261215", "-reformat=json", "-")
+		require.Equal(t, 0, code, stderr)
+		require.Empty(t, stderr)
 		file, err := ach.FileFromJSON([]byte(out))
 		require.NoError(t, err)
 		checkReversal(t, file)
 	})
 
 	t.Run("one-sided totals swap", func(t *testing.T) {
-		out, code := run(t, nil, "-reverse=261215", testdataPath("ppd-debit.ach"))
-		require.Equal(t, 0, code, out)
+		out, stderr, code := run(t, nil, "-reverse=261215", testdataPath("ppd-debit.ach"))
+		require.Equal(t, 0, code, stderr)
+		require.Empty(t, stderr)
 		file, err := ach.NewReader(strings.NewReader(out)).Read()
 		require.NoError(t, err)
 		require.Equal(t, ach.CreditsOnly, file.Batches[0].GetHeader().ServiceClassCode)
@@ -135,46 +139,69 @@ func TestReverseCLI(t *testing.T) {
 	}
 	// Batch controls come before the file control, and entries before their batch control.
 	const (
+		controlCompany = `"companyIdentification":"121042882","ODFIIdentification":"12104288","batchNumber":1,"lineNumber":6`
+
 		batchDebit = `"totalDebit":200000000`
 		fileDebit  = `"totalDebit":200000000,"totalCredit":200000000,"reserved"`
 		fileOff    = `"totalDebit":200000001,"totalCredit":200000000,"reserved"`
 	)
 
 	t.Run("json with options", func(t *testing.T) {
-		out, code := run(t, nil, "-reverse=261215", jsonInput(`{"bypassOriginValidation":true}`))
-		require.Equal(t, 0, code, out)
+		out, stderr, code := run(t, nil, "-reverse=261215", jsonInput(`{"bypassOriginValidation":true}`))
+		require.Equal(t, 0, code, stderr)
+		require.Empty(t, stderr)
 		file, err := ach.NewReader(strings.NewReader(out)).Read()
 		require.NoError(t, err)
 		checkReversal(t, &file)
 	})
 
 	t.Run("json without controls", func(t *testing.T) {
-		out, code := run(t, nil, "-reverse=261215", testdataPath("ppd-no-control-blobs-valid.json"))
-		require.Equal(t, 0, code, out)
+		out, stderr, code := run(t, nil, "-reverse=261215", testdataPath("ppd-no-control-blobs-valid.json"))
+		require.Equal(t, 0, code, stderr)
+		require.Empty(t, stderr)
 		require.Contains(t, out, "REVERSAL ")
 	})
 
 	t.Run("verbose", func(t *testing.T) {
-		cmd := exec.CommandContext(t.Context(), bin, "-v", "-reverse=261215", mixed)
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		require.NoError(t, cmd.Run())
-
-		require.True(t, strings.HasPrefix(stdout.String(), "101 "), "stdout must hold only the file, got %s", stdout.String())
-		file, err := ach.NewReader(&stdout).Read()
+		out, stderr, code := run(t, nil, "-v", "-reverse=261215", mixed)
+		require.Equal(t, 0, code, stderr)
+		require.Contains(t, stderr, "cli tool")
+		require.True(t, strings.HasPrefix(out, "101 "), "stdout must hold only the file, got %s", out)
+		file, err := ach.NewReader(strings.NewReader(out)).Read()
 		require.NoError(t, err)
 		checkReversal(t, &file)
-		require.Contains(t, stderr.String(), "cli tool")
-		require.Contains(t, stderr.String(), "found 1 ACH files")
 	})
 
-	t.Run("verbose describe stays on stdout", func(t *testing.T) {
-		cmd := exec.CommandContext(t.Context(), bin, "-v", mixed)
-		stdout, err := cmd.Output()
-		require.NoError(t, err)
-		require.Contains(t, string(stdout), "cli tool")
-		require.Contains(t, string(stdout), "found 1 ACH files")
+	t.Run("other commands print to stdout", func(t *testing.T) {
+		out, stderr, code := run(t, nil, "-v", mixed)
+		require.Equal(t, 0, code)
+		require.Empty(t, stderr)
+		require.Contains(t, out, "cli tool")
+		require.Contains(t, out, "found 1 ACH files")
+
+		out, stderr, code = run(t, nil, "-reformat=xml", mixed)
+		require.Equal(t, 1, code)
+		require.Empty(t, stderr)
+		require.Contains(t, out, "ERROR: unknown format xml")
 	})
+
+	// The same two options as for a Nacha file
+	t.Run("json control matches only with options", func(t *testing.T) {
+		path := jsonInput(`{"unequalServiceClassCode":true,"bypassCompanyIdentificationMatch":true}`,
+			`"batchControl":{"id":"","serviceClassCode":200`, `"batchControl":{"id":"","serviceClassCode":220`,
+			controlCompany, `"companyIdentification":"999999999","ODFIIdentification":"12104288","batchNumber":1,"lineNumber":6`)
+		out, stderr, code := run(t, nil, "-reverse=261215", path)
+		require.Equal(t, 0, code, stderr)
+		require.Contains(t, out, "REVERSAL ")
+	})
+
+	enr := filepath.Join("..", "..", "test", "ach-enr-read", "enr-read.ach")
+	enrFile, err := ach.ReadFile(enr)
+	require.NoError(t, err)
+	enrFile.SetValidation(&ach.ValidateOpts{BypassBatchValidation: true})
+	enrContents, err := json.Marshal(enrFile)
+	require.NoError(t, err)
+	enrJSON := write("enr.json", enrContents)
 
 	lines := bytes.SplitAfter(input, []byte("\n"))
 	var withoutControl []byte
@@ -184,7 +211,7 @@ func TestReverseCLI(t *testing.T) {
 		}
 	}
 	missingControl := write("missing-control.ach", withoutControl)
-	allOptions := `{"bypassBatchValidation":true,"allowMissingFileControl":true,"allowInvalidAmounts":true,"bypassOriginValidation":true,"customTraceNumbers":true}`
+	allOptions := `{"allowMissingFileControl":true,"allowInvalidAmounts":true,"bypassOriginValidation":true,"customTraceNumbers":true}`
 
 	failures := []struct {
 		name string
@@ -196,29 +223,40 @@ func TestReverseCLI(t *testing.T) {
 		{"empty date", []string{"-reverse=", mixed}, "effective entry date as YYMMDD"},
 		{"empty date, validate-totals", []string{"-reverse=", "-validate-totals", mixed}, "cannot be combined"},
 		{"empty date, validate-file", []string{"-reverse=", "-validate-file", mixed}, "cannot be combined"},
-		{"no file", []string{"-reverse=261215"}, "USAGE"},
+		{"no file", []string{"-reverse=261215"}, "exactly one ACH file, found 0"},
 		{"two files", []string{"-reverse=261215", mixed, mixed}, "exactly one ACH file, found 2"},
 		{"missing file", []string{"-reverse=261215", "missing.ach"}, "missing.ach"},
 		{"unbalanced input", []string{"-reverse=261215", unbalanced}, "TotalDebitEntryDollarAmountInFile"},
 		{"unbalanced input, skip-validation", []string{"-reverse=261215", "-skip-validation", unbalanced}, "cannot be combined with -skip-validation"},
 		{"unbalanced input, skipAll", []string{"-reverse=261215", "-validate", write("o.json", []byte(`{"skipAll":true}`)), unbalanced}, "cannot be used with SkipAll"},
-		{"unequalAddendaCounts", []string{"-reverse=261215", "-validate", write("o.json", []byte(`{"unequalAddendaCounts":true}`)), mixed}, "cannot be used with SkipAll or UnequalAddendaCounts"},
+		{"unequalAddendaCounts", []string{"-reverse=261215", "-validate", write("o.json", []byte(`{"unequalAddendaCounts":true}`)), mixed}, "cannot be used with SkipAll, UnequalAddendaCounts or BypassBatchValidation"},
 		{"unbalanced input, other options", []string{"-reverse=261215", "-validate", write("o.json", []byte(allOptions)), unbalanced}, "TotalDebitEntryDollarAmountInFile"},
 		{"missing file control, allowed", []string{"-reverse=261215", "-validate", write("o.json", []byte(allOptions)), missingControl}, "BatchCount"},
 		{"json skipAll", []string{"-reverse=261215", jsonInput(`{"skipAll":true}`)}, "cannot be used with SkipAll"},
 		{"json skipAll, unbalanced", []string{"-reverse=261215", jsonInput(`{"skipAll":true}`, fileDebit, fileOff)}, "cannot be used with SkipAll"},
-		{"json unequalAddendaCounts", []string{"-reverse=261215", jsonInput(`{"unequalAddendaCounts":true}`)}, "cannot be used with SkipAll or UnequalAddendaCounts"},
+		{"json unequalAddendaCounts", []string{"-reverse=261215", jsonInput(`{"unequalAddendaCounts":true}`)}, "cannot be used with SkipAll, UnequalAddendaCounts or BypassBatchValidation"},
 		{"json file total", []string{"-reverse=261215", jsonInput("null", fileDebit, fileOff)}, "TotalDebitEntryDollarAmountInFile"},
 		{"json file total, options", []string{"-reverse=261215", jsonInput(allOptions, fileDebit, fileOff)}, "TotalDebitEntryDollarAmountInFile"},
 		{"json batch total", []string{"-reverse=261215", jsonInput("null", batchDebit, `"totalDebit":200000001`)}, "TotalDebitEntryDollarAmount "},
 		{"json batch total, options", []string{"-reverse=261215", jsonInput(allOptions, batchDebit, `"totalDebit":200000001`)}, "TotalDebitEntryDollarAmount "},
 		{"json entry amount", []string{"-reverse=261215", jsonInput(allOptions, `"amount":200000000`, `"amount":200000001`)}, "TotalDebitEntryDollarAmount "},
+		{"json control serviceClassCode", []string{"-reverse=261215", jsonInput("null", `"batchControl":{"id":"","serviceClassCode":200`, `"batchControl":{"id":"","serviceClassCode":220`)}, "ServiceClassCode header 200 is not equal to control 220"},
+		{"json control companyIdentification", []string{"-reverse=261215", jsonInput("null", controlCompany, strings.Replace(controlCompany, "121042882", "999999999", 1))}, "CompanyIdentification header 121042882 is not equal to control 999999999"},
+		{"json control ODFIIdentification", []string{"-reverse=261215", jsonInput(allOptions, controlCompany, strings.Replace(controlCompany, `"12104288"`, `"23138010"`, 1))}, "ODFIIdentification header 12104288 is not equal to control 23138010"},
+		{"json control batchNumber", []string{"-reverse=261215", jsonInput(allOptions, controlCompany, strings.Replace(controlCompany, `"batchNumber":1`, `"batchNumber":2`, 1))}, "BatchNumber header 1 is not equal to control 2"},
+		{"bypassBatchValidation", []string{"-reverse=261215", "-validate", write("o.json", []byte(`{"bypassBatchValidation":true}`)), enr}, "BypassBatchValidation"},
+		{"json bypassBatchValidation", []string{"-reverse=261215", enrJSON}, "BypassBatchValidation"},
 		{"IAT", []string{"-reverse=261215", testdataPath("iat-debit.ach")}, ach.ErrReversingIATBatches.Error()},
 		{"ADV", []string{"-reverse=261215", testdataPath("adv.ach")}, ach.ErrReversingADVBatches.Error()},
-		{"invalid reversal", []string{"-reverse=261215", filepath.Join("..", "..", "test", "ach-enr-read", "enr-read.ach")}, "validating reversal"},
+		{"invalid reversal", []string{"-reverse=261215", enr}, "validating reversal"},
 		{"unknown format", []string{"-reverse=261215", "-reformat=xml", mixed}, "unknown format xml"},
 		{"mask", []string{"-reverse=261215", "-mask", mixed}, "cannot be combined with -mask"},
 		{"diff", []string{"-reverse=261215", "-diff", mixed, mixed}, "cannot be combined with -diff"},
+		{"diff, one file", []string{"-reverse=261215", "-diff", mixed}, "cannot be combined with -diff"},
+		{"pretty", []string{"-reverse=261215", "-pretty", mixed}, "cannot be combined with -pretty"},
+		{"pretty.amounts", []string{"-reverse=261215", "-pretty.amounts", mixed}, "cannot be combined with -pretty"},
+		{"missing options file", []string{"-reverse=261215", "-validate=missing.json", mixed}, "reading validate opts failed"},
+		{"bad options file", []string{"-reverse=261215", "-validate", write("o.json", []byte("{")), mixed}, "unmarshal of validate opts failed"},
 		{"fix", []string{"-reverse=261215", "-fix", mixed}, "cannot be combined with -diff, -fix"},
 		{"merge", []string{"-reverse=261215", "-merge", mixed}, "cannot be combined"},
 		{"flatten", []string{"-reverse=261215", "-flatten", mixed}, "cannot be combined"},
@@ -226,10 +264,10 @@ func TestReverseCLI(t *testing.T) {
 	}
 	for _, tc := range failures {
 		t.Run(tc.name, func(t *testing.T) {
-			out, code := run(t, nil, tc.args...)
-			require.Equal(t, 1, code, out)
-			require.Contains(t, out, tc.want)
-			require.NotContains(t, out, "REVERSAL ", "no reversal may be written on failure")
+			out, stderr, code := run(t, nil, tc.args...)
+			require.Equal(t, 1, code)
+			require.Empty(t, out, "stdout may be redirected to the new file")
+			require.Contains(t, stderr, tc.want)
 		})
 	}
 }

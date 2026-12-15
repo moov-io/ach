@@ -26,6 +26,9 @@ func reverseFile(effectiveEntryDate string, reformatAs string, paths []string, o
 	if maskOptions() != (mask.Options{}) {
 		return errors.New("-reverse cannot be combined with -mask flags")
 	}
+	if *flagPretty || *flagPrettyAmounts {
+		return errors.New("-reverse cannot be combined with -pretty flags")
+	}
 	if len(paths) != 1 {
 		return fmt.Errorf("-reverse requires exactly one ACH file, found %d", len(paths))
 	}
@@ -57,10 +60,10 @@ func reverseFile(effectiveEntryDate string, reformatAs string, paths []string, o
 	return writeFormat(reformatAs, file)
 }
 
-// checkReverseOpts refuses options that turn off the check of the original totals.
+// checkReverseOpts refuses options that turn off the check of the totals or of whole batches.
 func checkReverseOpts(opts *ach.ValidateOpts) error {
-	if opts != nil && (opts.SkipAll || opts.UnequalAddendaCounts) {
-		return errors.New("-reverse cannot be used with SkipAll or UnequalAddendaCounts")
+	if opts != nil && (opts.SkipAll || opts.UnequalAddendaCounts || opts.BypassBatchValidation) {
+		return errors.New("-reverse cannot be used with SkipAll, UnequalAddendaCounts or BypassBatchValidation")
 	}
 	return nil
 }
@@ -91,12 +94,13 @@ func readFileToReverse(path string, opts *ach.ValidateOpts) (*ach.File, error) {
 	if err := file.Validate(); err != nil {
 		return nil, err
 	}
-	return file, checkJSONTotals(input, file)
+	return file, checkJSONControls(input, file)
 }
 
-// checkJSONTotals compares the control records in the JSON input with its entries. Reading JSON
-// replaces them, so file can't be used for that. Control records that were left out are not checked.
-func checkJSONTotals(input []byte, file *ach.File) error {
+// checkJSONControls compares the control records in the JSON input with its batch headers and entries.
+// Reading JSON replaces them, so file can't be used for that. Control records that were left out are
+// not checked, and neither is the block count, which isn't checked in Nacha files either.
+func checkJSONControls(input []byte, file *ach.File) error {
 	var original struct {
 		Control *ach.FileControl `json:"fileControl"`
 		Batches []*ach.Batch     `json:"batches"`
@@ -118,6 +122,9 @@ func checkJSONTotals(input []byte, file *ach.File) error {
 		// Reversal returns an error for ADV batches
 		if controls.Batches[i].Control == nil || batch.Header == nil || batch.IsADV() {
 			continue
+		}
+		if err := checkBatchControl(batch.Header, controls.Batches[i].Control, file.GetValidation()); err != nil {
+			return batch.Error("BatchControl", err)
 		}
 		batch.Entries = slices.DeleteFunc(batch.Entries, func(e *ach.EntryDetail) bool { return e == nil })
 		if err := batch.ValidateTotals(); err != nil {
@@ -141,6 +148,25 @@ func checkJSONTotals(input []byte, file *ach.File) error {
 		if total.calculated != total.original {
 			return ach.NewErrFileCalculatedControlEquality(total.field, total.calculated, total.original)
 		}
+	}
+	return nil
+}
+
+// checkBatchControl compares the fields that a batch header and control have in common,
+// with the same options as the validation of a Nacha file.
+func checkBatchControl(bh *ach.BatchHeader, bc *ach.BatchControl, opts *ach.ValidateOpts) error {
+	if opts == nil {
+		opts = &ach.ValidateOpts{}
+	}
+	switch {
+	case bh.ServiceClassCode != bc.ServiceClassCode && !opts.UnequalServiceClassCode:
+		return fmt.Errorf("ServiceClassCode %w", ach.NewErrBatchHeaderControlEquality(bh.ServiceClassCode, bc.ServiceClassCode))
+	case bh.CompanyIdentification != bc.CompanyIdentification && !opts.BypassCompanyIdentificationMatch:
+		return fmt.Errorf("CompanyIdentification %w", ach.NewErrBatchHeaderControlEquality(bh.CompanyIdentification, bc.CompanyIdentification))
+	case bh.ODFIIdentification != bc.ODFIIdentification:
+		return fmt.Errorf("ODFIIdentification %w", ach.NewErrBatchHeaderControlEquality(bh.ODFIIdentification, bc.ODFIIdentification))
+	case bh.BatchNumber != bc.BatchNumber:
+		return fmt.Errorf("BatchNumber %w", ach.NewErrBatchHeaderControlEquality(bh.BatchNumber, bc.BatchNumber))
 	}
 	return nil
 }
