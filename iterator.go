@@ -144,7 +144,9 @@ func (i *Iterator) GetControl() *FileControl {
 // NextEntry advances the iterator and returns the next EntryDetail record along with its associated BatchHeader.
 // Returns (nil, nil, nil) when there are no more entries.
 // Returns an error if the file is malformed or if the max lines limit is exceeded.
-// IAT batches are skipped: use NextIATEntry to read them.
+// The batch controls of the batches that NextEntry reads entries from are not parsed or checked.
+// IAT batches are skipped: use NextIATEntry to read them. A skipped batch is still validated
+// as Reader.Read validates it, so an invalid one returns an error.
 func (i *Iterator) NextEntry() (*BatchHeader, *EntryDetail, error) {
 	for {
 		more, err := i.readNextRecord()
@@ -161,7 +163,12 @@ func (i *Iterator) NextEntry() (*BatchHeader, *EntryDetail, error) {
 			continue
 		}
 		bh, ed := batch.GetHeader(), entries[len(entries)-1]
-		if err := i.readAddenda(func() { i.reader.currentBatch = nil }); err != nil {
+		endBatch := func(control string) error {
+			// Do nothing with the Batch Control record
+			i.reader.currentBatch = nil
+			return nil
+		}
+		if err := i.readAddenda(endBatch); err != nil {
 			return nil, nil, err
 		}
 		return bh, ed, nil
@@ -171,9 +178,13 @@ func (i *Iterator) NextEntry() (*BatchHeader, *EntryDetail, error) {
 // NextIATEntry advances the iterator and returns the next IATEntryDetail record, with its addenda,
 // along with its associated IATBatchHeader.
 // Returns (nil, nil, nil) when there are no more IAT entries.
-// Returns an error if the file is malformed or if the max lines limit is exceeded.
-// Batches that are not IAT are skipped: use NextEntry to read them. Both methods read from the
-// same input, so a file with both kinds of batches needs one Iterator for each.
+// Returns an error if the file is malformed or if the max lines limit is exceeded. Unless
+// SetValidation turns batch validation off, that includes an entry without one of its mandatory
+// addenda (10 to 16) and a batch control that doesn't match its batch. A batch control error is
+// returned in place of the batch's last entry.
+// Batches that are not IAT are skipped: use NextEntry to read them. A skipped batch is still
+// validated as Reader.Read validates it, so an invalid one returns an error. Both methods read
+// from the same input, so a file with both kinds of batches needs one Iterator for each.
 func (i *Iterator) NextIATEntry() (*IATBatchHeader, *IATEntryDetail, error) {
 	for {
 		more, err := i.readNextRecord()
@@ -189,11 +200,39 @@ func (i *Iterator) NextIATEntry() (*IATBatchHeader, *IATEntryDetail, error) {
 			continue
 		}
 		bh, ed := batch.GetHeader(), entries[len(entries)-1]
-		if err := i.readAddenda(func() { i.reader.IATCurrentBatch = IATBatch{} }); err != nil {
+		if err := i.readAddenda(i.endIATBatch); err != nil {
+			return nil, nil, err
+		}
+		if err := i.checkIATAddenda(ed); err != nil {
 			return nil, nil, err
 		}
 		return bh, ed, nil
 	}
+}
+
+// endIATBatch ends the current IAT batch. Given its batch control, it validates the batch as Reader.Read does.
+func (i *Iterator) endIATBatch(control string) error {
+	if control == "" {
+		i.reader.IATCurrentBatch = IATBatch{}
+		return nil
+	}
+	// readLine parses the batch control, validates the batch and clears it.
+	if err := i.reader.readLine(control); err != nil {
+		return fmt.Errorf("reading line %d failed: %w", i.reader.lineNum, err)
+	}
+	return nil
+}
+
+// checkIATAddenda returns an error if ed lacks one of the addenda records that IAT entries must have.
+// Reader.Read makes this check when it validates the batch, at its batch control.
+func (i *Iterator) checkIATAddenda(ed *IATEntryDetail) error {
+	if opts := i.reader.File.validateOpts; opts != nil && (opts.SkipAll || opts.BypassBatchValidation) {
+		return nil
+	}
+	if err := i.reader.IATCurrentBatch.addendaFieldInclusion(ed); err != nil {
+		return fmt.Errorf("reading IAT entry on line %d failed: %w", ed.LineNumber, err)
+	}
+	return nil
 }
 
 // nextLine returns the cached line if there is one, otherwise the next line that isn't blank.
@@ -248,8 +287,9 @@ func (i *Iterator) readNextRecord() (bool, error) {
 }
 
 // readAddenda reads the addenda records that follow an entry, so the entry includes every one.
-// It stops before the next entry or any other record, and calls endBatch when the entry's batch has ended.
-func (i *Iterator) readAddenda(endBatch func()) error {
+// It stops before the next entry or any other record. When the entry's batch has ended, it calls endBatch
+// with the batch control record, or with "" if another record follows instead.
+func (i *Iterator) readAddenda(endBatch func(control string) error) error {
 	for {
 		line, err := i.nextLine()
 		if err != nil {
@@ -270,14 +310,11 @@ func (i *Iterator) readAddenda(endBatch func()) error {
 			}
 
 		case strings.HasPrefix(line, batchControlPos):
-			// Do nothing with the Batch Control record
-			endBatch()
-			return nil
+			return endBatch(line)
 
 		default:
 			i.cachedLine = line
-			endBatch()
-			return nil
+			return endBatch("")
 		}
 	}
 }
