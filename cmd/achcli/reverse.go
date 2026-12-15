@@ -144,6 +144,10 @@ func checkJSONControls(input []byte, file *ach.File) error {
 			}
 			continue
 		}
+		// Only the entries that belong to the type of the batch are validated and reversed
+		if !batch.IsADV() && hasEntry(batch.ADVEntries) {
+			return fmt.Errorf("batches[%d] has ADV entries but isn't an ADV batch", i)
+		}
 		// Reversal returns an error for ADV batches
 		if controls.Batches[i].Control == nil || batch.IsADV() {
 			continue

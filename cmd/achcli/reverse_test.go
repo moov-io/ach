@@ -117,6 +117,7 @@ func TestReverseCLI(t *testing.T) {
 	require.NoError(t, os.WriteFile(unbalanced, tampered, 0600))
 
 	write := func(name string, contents []byte) string {
+		t.Helper()
 		path := filepath.Join(t.TempDir(), name)
 		require.NoError(t, os.WriteFile(path, contents, 0600))
 		return path
@@ -128,6 +129,7 @@ func TestReverseCLI(t *testing.T) {
 	asJSON, err := json.Marshal(&file)
 	require.NoError(t, err)
 	jsonInput := func(opts string, replace ...string) string {
+		t.Helper()
 		contents := string(asJSON)
 		for i := 0; i < len(replace); i += 2 {
 			require.Contains(t, contents, replace[i])
@@ -237,10 +239,12 @@ func TestReverseCLI(t *testing.T) {
 	// withBatch adds the first batch of another file to one without control records, so that no total shows
 	// when it's left out. The batch has no header, unless header is true.
 	readJSON := func(name string) (contents map[string]any) {
+		t.Helper()
 		require.NoError(t, json.Unmarshal(testdataBytes(t, name), &contents))
 		return contents
 	}
 	withBatch := func(key, from string, header bool, change func(batch map[string]any)) string {
+		t.Helper()
 		batch := readJSON(from)[key].([]any)[0].(map[string]any)
 		if !header {
 			batch["batchHeader"], batch["IATBatchHeader"] = nil, nil
@@ -267,6 +271,14 @@ func TestReverseCLI(t *testing.T) {
 	t.Run("json batch without header and entries", func(t *testing.T) {
 		out, stderr, code := run(t, nil, "-reverse=261215", withBatch("batches", "ppd-no-control-blobs-valid.json", false, func(batch map[string]any) {
 			batch["entryDetails"] = []any{nil}
+		}))
+		require.Equal(t, 0, code, stderr)
+		require.Contains(t, out, "REVERSAL ")
+	})
+
+	t.Run("json IAT batch with only null entries", func(t *testing.T) {
+		out, stderr, code := run(t, nil, "-reverse=261215", withBatch("IATBatches", "iat-debit.json", true, func(batch map[string]any) {
+			batch["IATEntryDetails"] = []any{nil}
 		}))
 		require.Equal(t, 0, code, stderr)
 		require.Contains(t, out, "REVERSAL ")
@@ -309,6 +321,12 @@ func TestReverseCLI(t *testing.T) {
 		{"json batch without header key", []string{"-reverse=261215", withBatch("batches", "ppd-no-control-blobs-valid.json", true, func(batch map[string]any) { delete(batch, "batchHeader") })}, "ServiceClassCode"},
 		{"json ADV batch without header", []string{"-reverse=261215", withBatch("batches", "adv-valid.json", false, nil)}, "batches[1] has entries but no batch header"},
 		{"json IAT batch without header", []string{"-reverse=261215", withBatch("IATBatches", "iat-debit.json", false, nil)}, "iatBatches[0] has entries but no batch header"},
+		{"json ADV entries in a PPD batch", []string{"-reverse=261215", withBatch("batches", "ppd-no-control-blobs-valid.json", true, func(batch map[string]any) {
+			batch["advEntryDetails"] = readJSON("adv-valid.json")["batches"].([]any)[0].(map[string]any)["advEntryDetails"]
+		})}, "batches[1] has ADV entries but isn't an ADV batch"},
+		{"json null IAT entry", []string{"-reverse=261215", withBatch("IATBatches", "iat-debit.json", true, func(batch map[string]any) {
+			batch["IATEntryDetails"] = append([]any{nil}, batch["IATEntryDetails"].([]any)...)
+		})}, ach.ErrReversingIATBatches.Error()},
 		{"json name that can't be encoded", []string{"-reverse=261215", write("name.json", unencodableJSON)}, "writing reversal"},
 		{"IAT", []string{"-reverse=261215", testdataPath("iat-debit.ach")}, ach.ErrReversingIATBatches.Error()},
 		{"ADV", []string{"-reverse=261215", testdataPath("adv.ach")}, ach.ErrReversingADVBatches.Error()},
