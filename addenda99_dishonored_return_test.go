@@ -157,3 +157,46 @@ func TestReadDishonredWithAddenda05(t *testing.T) {
 		})
 	}
 }
+
+// TestAddenda99Dishonored__DefaultValidatesReturnCode checks that Validate
+// checks the dishonored return reason code when no ValidateOpts are set.
+func TestAddenda99Dishonored__DefaultValidatesReturnCode(t *testing.T) {
+	for _, code := range []string{"R61", "R62", "R67", "R68", "R69", "R70"} {
+		addenda99 := mockAddenda99Dishonored()
+		addenda99.DishonoredReturnReasonCode = code
+		require.NoError(t, addenda99.Validate(), code)
+	}
+
+	for _, code := range []string{"R01", "R60", "R63", "R71", "R77", "", "XYZ"} {
+		// no ValidateOpts: the dishonored return code must be checked
+		addenda99 := mockAddenda99Dishonored()
+		addenda99.DishonoredReturnReasonCode = code
+		require.ErrorIs(t, addenda99.Validate(), ErrAddenda99DishonoredReturnCode, code)
+
+		// explicit CustomReturnCodes opt-out skips the check
+		addenda99.SetValidation(&ValidateOpts{CustomReturnCodes: true})
+		require.NoError(t, addenda99.Validate(), code)
+	}
+}
+
+// TestBatchDishonoredInvalidReasonCode checks that field inclusion
+// rejects a dishonored return whose Addenda99Dishonored carries a code
+// that is not a dishonored return reason code.
+func TestBatchDishonoredInvalidReasonCode(t *testing.T) {
+	batch := NewBatchWEB(mockBatchWEBHeader())
+	entry := mockWEBEntryDetail()
+	entry.Category = CategoryDishonoredReturn
+	entry.AddendaRecordIndicator = 1
+	entry.Addenda99Dishonored = mockAddenda99Dishonored()
+	batch.AddEntry(entry)
+	require.NoError(t, batch.Create())
+	require.NoError(t, batch.isFieldInclusion())
+
+	entry.Addenda99Dishonored.DishonoredReturnReasonCode = "R01"
+
+	err := batch.isFieldInclusion()
+	require.ErrorIs(t, err, ErrAddenda99DishonoredReturnCode)
+
+	err = batch.Validate()
+	require.ErrorIs(t, err, ErrAddenda99DishonoredReturnCode)
+}

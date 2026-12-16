@@ -2176,3 +2176,61 @@ func TestBatch__ADVBatchAmounts(t *testing.T) {
 		require.Equal(t, tc.wantDebit, debit, "debit for code %d", tc.code)
 	}
 }
+
+// TestBatchAddendaFieldInclusionContested checks every return category
+// (Return, Dishonored Return, Contested Dishonored Return) gets the return addenda rules.
+func TestBatchAddendaFieldInclusionContested(t *testing.T) {
+	categories := []string{CategoryReturn, CategoryDishonoredReturn, CategoryDishonoredReturnContested}
+	for _, category := range categories {
+		t.Run(category, func(t *testing.T) {
+			batch := &Batch{Header: mockBatchHeader()}
+
+			// withReturnAddenda attaches the return addenda that matches the category.
+			withReturnAddenda := func(entry *EntryDetail) *EntryDetail {
+				switch category {
+				case CategoryReturn:
+					entry.Addenda99 = mockAddenda99()
+				case CategoryDishonoredReturn:
+					entry.Addenda99Dishonored = mockAddenda99Dishonored()
+				case CategoryDishonoredReturnContested:
+					entry.Addenda99Contested = mockAddenda99Contested()
+				}
+				return entry
+			}
+
+			entry := mockPPDEntryDetail()
+			entry.Category = category
+			// no Addenda99, Addenda99Dishonored or Addenda99Contested
+			require.ErrorIs(t, batch.addendaFieldInclusion(entry), ErrFieldInclusion)
+
+			entry = mockPPDEntryDetail()
+			entry.Category = category
+			withReturnAddenda(entry)
+			entry.Addenda02 = mockAddenda02()
+			require.ErrorIs(t, batch.addendaFieldInclusion(entry), ErrBatchAddendaCategory)
+
+			entry = mockPPDEntryDetail()
+			entry.Category = category
+			withReturnAddenda(entry)
+			entry.Addenda98 = mockAddenda98()
+			require.ErrorIs(t, batch.addendaFieldInclusion(entry), ErrBatchAddendaCategory)
+
+			// a PPD Return cannot have an Addenda05, but a PPD dishonored or
+			// contested dishonored return can
+			entry = mockPPDEntryDetail()
+			entry.Category = category
+			withReturnAddenda(entry)
+			entry.AddAddenda05(mockAddenda05())
+			if category == CategoryReturn {
+				require.ErrorIs(t, batch.addendaFieldInclusion(entry), ErrBatchAddendaCategory)
+			} else {
+				require.NoError(t, batch.addendaFieldInclusion(entry))
+			}
+
+			entry = mockPPDEntryDetail()
+			entry.Category = category
+			withReturnAddenda(entry)
+			require.NoError(t, batch.addendaFieldInclusion(entry))
+		})
+	}
+}
