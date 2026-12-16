@@ -169,3 +169,24 @@ func TestAddenda99__SetContestedAddendaInformation(t *testing.T) {
 	require.Equal(t, "166", contested.DishonoredReturnSettlementDate)
 	require.Equal(t, "67", contested.DishonoredReturnReasonCode)
 }
+
+// TestAddenda99Contested__StringRoundTrip checks that String writes the
+// Original Settlement Date and the Return Settlement Date in their own positions.
+func TestAddenda99Contested__StringRoundTrip(t *testing.T) {
+	addenda99 := mockAddenda99Contested()
+	addenda99.OriginalSettlementDate = "201"
+	addenda99.ReturnSettlementDate = "202"
+
+	line := addenda99.String()
+	require.Len(t, line, 94)
+
+	// Original Settlement Date sits at positions 36-38, Return Settlement Date at 54-56
+	require.Equal(t, "201", line[35:38])
+	require.Equal(t, "202", line[53:56])
+
+	read := NewAddenda99Contested()
+	read.Parse(line)
+	require.Equal(t, addenda99.OriginalSettlementDate, read.OriginalSettlementDate)
+	require.Equal(t, addenda99.ReturnSettlementDate, read.ReturnSettlementDate)
+	require.Equal(t, line, read.String())
+}

@@ -149,3 +149,20 @@ func TestIsRefusedChangeCode(t *testing.T) {
 		require.Equal(t, tc.want, IsRefusedChangeCode(tc.code), "IsRefusedChangeCode(%q)", tc.code)
 	}
 }
+
+// TestEntryDetailRefusedNOCCountsAsAddenda checks that a refused
+// notification of change (Addenda98Refused alone) counts as one addenda record.
+func TestEntryDetailRefusedNOCCountsAsAddenda(t *testing.T) {
+	entry := mockCOREntryDetail()
+	entry.Addenda98Refused = mockAddenda98Refused()
+	entry.AddendaRecordIndicator = 1
+	entry.Category = CategoryNOC
+	require.Equal(t, 1, entry.addendaCount())
+
+	batch := NewBatchCOR(mockBatchCORHeader())
+	batch.AddEntry(entry)
+	require.NoError(t, batch.Create())
+
+	// one Entry Detail plus its refused NOC addenda
+	require.Equal(t, 2, batch.GetControl().EntryAddendaCount)
+}
