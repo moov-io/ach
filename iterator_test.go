@@ -276,6 +276,19 @@ func TestIterator(t *testing.T) {
 		require.ErrorIs(t, err, readErr)
 	})
 
+	t.Run("read error returned with data", func(t *testing.T) {
+		// The iterator stops at the error before it parses the records that came with it.
+		raw, err := os.ReadFile(filepath.Join("test", "testdata", "ppd-debit.ach"))
+		require.NoError(t, err)
+		readErr := errors.New("read failed")
+		iter := NewIterator(&dataErrReader{data: raw, err: readErr})
+
+		bh, ed, err := iter.NextEntry()
+		require.ErrorIs(t, err, readErr)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
 	t.Run("fixed-width file", func(t *testing.T) {
 		where := filepath.Join("test", "testdata", "ppd-debit-fixedLength.ach")
 
@@ -631,6 +644,18 @@ func TestIterator_IAT(t *testing.T) {
 		require.ErrorIs(t, err, ErrFileTooLong)
 	})
 
+	t.Run("read error returned with data", func(t *testing.T) {
+		raw, err := os.ReadFile(filepath.Join("test", "testdata", "iat-debit.ach"))
+		require.NoError(t, err)
+		readErr := errors.New("read failed")
+		iter := NewIterator(&dataErrReader{data: raw, err: readErr})
+
+		bh, ed, err := iter.NextIATEntry()
+		require.ErrorIs(t, err, readErr)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
 	t.Run("missing mandatory addenda", func(t *testing.T) {
 		// The first of two entries lacks its Addenda10.
 		path := filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach")
@@ -746,4 +771,16 @@ func changedRecords(t *testing.T, path string, change func(records []string) []s
 	require.NoError(t, err)
 	records := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
 	return []byte(strings.Join(change(records), "\n") + "\n")
+}
+
+// dataErrReader returns its data and err from the same Read call, as an io.Reader may.
+type dataErrReader struct {
+	data []byte
+	err  error
+}
+
+func (r *dataErrReader) Read(p []byte) (int, error) {
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	return n, r.err
 }

@@ -261,9 +261,16 @@ func (i *Iterator) nextLine() (string, error) {
 // readNextRecord parses the next record into the reader's current batch.
 // It returns false at the end of the input.
 func (i *Iterator) readNextRecord() (bool, error) {
+	fromCache := i.cachedLine != ""
 	line, err := i.nextLine()
 	if err != nil || line == "" {
 		return false, err
+	}
+	if !fromCache {
+		// The scanner can return records that it read along with a read error. Stop at the error.
+		if err := i.scanner.Err(); err != nil {
+			return false, fmt.Errorf("scanning line %d failed: %w", i.reader.lineNum+1, err)
+		}
 	}
 	if err := i.reader.readLine(line); err != nil {
 		if !base.Match(err, ErrFileEntryOutsideBatch) {
