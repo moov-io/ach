@@ -1963,6 +1963,63 @@ func TestCreateFileRejectsOversizedBody(t *testing.T) {
 	require.ErrorIs(t, err, ErrNotFound)
 }
 
+func TestWriteRoutesRejectOversizedBodies(t *testing.T) {
+	original := MaxBodySize()
+	t.Cleanup(func() {
+		SetMaxBodySize(original)
+	})
+
+	repo := NewRepositoryInMemory(testTTLDuration, log.NewNopLogger())
+	svc := NewService(repo)
+	handler := MakeHTTPHandler(svc, repo, kitlog.NewNopLogger())
+
+	f := ach.NewFile()
+	f.ID = "target"
+	f.Header = *mockFileHeader()
+	batch := mockBatchWEB(t)
+	batch.Entries[0].TraceNumber = "121042880000007"
+	f.AddBatch(batch)
+	require.NoError(t, repo.StoreFile(f))
+
+	var batchBody bytes.Buffer
+	require.NoError(t, json.NewEncoder(&batchBody).Encode(mockBatchWEB(t)))
+
+	cases := []struct {
+		name string
+		path string
+		body string
+	}{
+		{"batches", "/files/target/batches", batchBody.String()},
+		{"balance", "/files/target/balance", `{"routingNumber":"987654320","accountNumber":"216112","accountType":"checking","description":"OFFSET"}`},
+		{"segment", "/files/target/segment", `{}`},
+		{"reverse", "/files/target/reverse", `{"effectiveEntryDate":"2025-01-15T10:00:00Z"}`},
+		{"merge", "/merge", `{"fileIDs":["target"]}`},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			padded := tc.body + strings.Repeat(" ", 256)
+			require.Greater(t, len(padded), 64)
+			SetMaxBodySize(int64(len(padded) - 32))
+
+			req := httptest.NewRequest("POST", tc.path, strings.NewReader(padded))
+			req.Header.Set("content-type", "application/json")
+			req.Header.Set("x-request-id", "oversized-"+tc.name)
+
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusRequestEntityTooLarge, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), "request body too large")
+
+			files := svc.GetFiles()
+			require.Len(t, files, 1)
+			require.Equal(t, "target", files[0].ID)
+			require.Len(t, svc.GetBatches("target"), 1)
+		})
+	}
+}
+
 func TestSetMaxBodySizeIgnoresNonPositive(t *testing.T) {
 	original := MaxBodySize()
 	t.Cleanup(func() {

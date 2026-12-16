@@ -21,7 +21,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/moov-io/ach"
@@ -89,7 +88,7 @@ func decodeCreateBatchRequest(_ context.Context, r *http.Request) (interface{}, 
 	}
 	req.FileID = id
 
-	body, err := io.ReadAll(r.Body)
+	body, err := readBody(r.Body)
 	if err != nil {
 		return nil, err
 	}

@@ -242,6 +242,14 @@ func readBody(body io.ReadCloser) ([]byte, error) {
 	return bs, nil
 }
 
+func decodeJSONBody(body io.ReadCloser, v any) error {
+	bs, err := readBody(body)
+	if err != nil {
+		return err
+	}
+	return json.NewDecoder(bytes.NewReader(bs)).Decode(v)
+}
+
 type getFilesRequest struct {
 	requestID string
 }
@@ -649,7 +657,10 @@ func decodeBalanceFileRequest(_ context.Context, r *http.Request) (interface{}, 
 	}
 
 	var off ach.Offset
-	if err := json.NewDecoder(r.Body).Decode(&off); err != nil {
+	if err := decodeJSONBody(r.Body, &off); err != nil {
+		if errors.Is(err, ErrRequestBodyTooLarge) {
+			return nil, err
+		}
 		return nil, badRequest(fmt.Errorf("balance file: reading offset json: %w", err))
 	}
 	if off.RoutingNumber == "" || off.AccountNumber == "" || string(off.AccountType) == "" {
@@ -753,7 +764,11 @@ func decodeSegmentFileIDRequest(_ context.Context, r *http.Request) (interface{}
 	}
 
 	var opts ach.SegmentFileConfiguration
-	if err := json.NewDecoder(r.Body).Decode(&opts); err == nil {
+	err := decodeJSONBody(r.Body, &opts)
+	if errors.Is(err, ErrRequestBodyTooLarge) {
+		return nil, err
+	}
+	if err == nil {
 		req.opts = &opts
 	}
 
@@ -1023,8 +1038,11 @@ func mergeFilesEndpoint(s Service, r Repository, logger log.Logger) endpoint.End
 
 func decodeMergeFilesRequest(_ context.Context, r *http.Request) (interface{}, error) {
 	var req mergeFilesRequest
-	err := json.NewDecoder(r.Body).Decode(&req)
+	err := decodeJSONBody(r.Body, &req)
 	if err != nil {
+		if errors.Is(err, ErrRequestBodyTooLarge) {
+			return nil, err
+		}
 		return nil, badRequest(fmt.Errorf("decoding merge files json: %w", err))
 	}
 
@@ -1103,7 +1121,10 @@ func decodeReverseFileRequest(_ context.Context, r *http.Request) (interface{}, 
 	var body struct {
 		EffectiveEntryDate base.Time `json:"effectiveEntryDate"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && err != io.EOF {
+	if err := decodeJSONBody(r.Body, &body); err != nil && err != io.EOF {
+		if errors.Is(err, ErrRequestBodyTooLarge) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("parsing reverse request: %w", err)
 	}
 
