@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -661,4 +662,257 @@ func TestBatchControlColsTotals(t *testing.T) {
 	require.Equal(t, "150", got["TotalDebits"].right)
 	require.Equal(t, "200", got["TotalCredits"].left)
 	require.Equal(t, "300", got["TotalCredits"].right)
+}
+
+func TestDiffFiles_fileHeaderDestination(t *testing.T) {
+	cases := []struct {
+		name   string
+		field  func(h *ach.FileHeader) *string
+		column string
+		other  string
+	}{
+		{"destination", func(h *ach.FileHeader) *string { return &h.ImmediateDestination }, "Destination", "Origin"},
+		{"origin", func(h *ach.FileHeader) *string { return &h.ImmediateOrigin }, "Origin", "Destination"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			left := readPPD(t)
+			right := readPPD(t)
+			old := strings.TrimSpace(*tc.field(&left.Header))
+			require.NotEmpty(t, old)
+			require.NotEqual(t, "091000019", old)
+			*tc.field(&right.Header) = "091000019"
+
+			out := diffText(t, left, right)
+			require.Contains(t, out, "FileHeader")
+			require.Contains(t, out, tc.column)
+			require.Contains(t, out, old)
+			require.Contains(t, out, "091000019")
+			require.NotContains(t, out, tc.other)
+		})
+	}
+}
+
+func TestADVFileControlCols(t *testing.T) {
+	cases := []struct {
+		name string
+		set  func(fc *ach.ADVFileControl)
+	}{
+		{"BatchCount", func(fc *ach.ADVFileControl) { fc.BatchCount = 7 }},
+		{"BlockCount", func(fc *ach.ADVFileControl) { fc.BlockCount = 7 }},
+		{"EntryAddendaCount", func(fc *ach.ADVFileControl) { fc.EntryAddendaCount = 7 }},
+		{"EntryHash", func(fc *ach.ADVFileControl) { fc.EntryHash = 7 }},
+		{"TotalDebitAmount", func(fc *ach.ADVFileControl) { fc.TotalDebitEntryDollarAmountInFile = 7 }},
+		{"TotalCreditAmount", func(fc *ach.ADVFileControl) { fc.TotalCreditEntryDollarAmountInFile = 7 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var left, right ach.ADVFileControl
+			tc.set(&right)
+
+			got := differing(advFileControlCols(left, right))
+			require.Equal(t, []col{{tc.name, "0", "7"}}, got)
+		})
+	}
+}
+
+func TestDiffFiles_advBatchControlTotals(t *testing.T) {
+	cases := []struct {
+		name   string
+		field  func(bc *ach.ADVBatchControl) *int
+		column string
+		other  string
+	}{
+		{"debits", func(bc *ach.ADVBatchControl) *int { return &bc.TotalDebitEntryDollarAmount }, "TotalDebits", "TotalCredits"},
+		{"credits", func(bc *ach.ADVBatchControl) *int { return &bc.TotalCreditEntryDollarAmount }, "TotalCredits", "TotalDebits"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			left, err := ach.ReadFile(testdataPath("adv.ach"))
+			require.NoError(t, err)
+			right, err := ach.ReadFile(testdataPath("adv.ach"))
+			require.NoError(t, err)
+			require.NotNil(t, left.Batches[0].GetADVControl())
+			old := *tc.field(left.Batches[0].GetADVControl())
+			require.NotZero(t, old)
+			*tc.field(right.Batches[0].GetADVControl()) = 7654321
+
+			out := diffText(t, left, right)
+			i := strings.Index(out, "ADVBatchControl")
+			require.GreaterOrEqual(t, i, 0, out)
+			ctrl := out[i:]
+			require.Contains(t, ctrl, tc.column)
+			require.Contains(t, ctrl, strconv.Itoa(old))
+			require.Contains(t, ctrl, "7654321")
+			require.NotContains(t, ctrl, tc.other)
+		})
+	}
+}
+
+func TestDiffFiles_advEntryAmount(t *testing.T) {
+	left, err := ach.ReadFile(testdataPath("adv.ach"))
+	require.NoError(t, err)
+	right, err := ach.ReadFile(testdataPath("adv.ach"))
+	require.NoError(t, err)
+	require.NotEmpty(t, right.Batches[0].GetADVEntries())
+	old := left.Batches[0].GetADVEntries()[0].Amount
+	require.NotZero(t, old)
+	right.Batches[0].GetADVEntries()[0].Amount = 7654321
+
+	out := diffText(t, left, right)
+	require.Contains(t, out, "ADV Entry")
+	require.Contains(t, out, "Amount")
+	require.Contains(t, out, strconv.Itoa(old))
+	require.Contains(t, out, "7654321")
+}
+
+func TestDiffFiles_oneSidedBatchEntrySide(t *testing.T) {
+	withExtraBatch := func(t *testing.T) *ach.File {
+		t.Helper()
+		f := readPPD(t)
+		extra := readPPD(t)
+		extra.Batches[0].GetHeader().BatchNumber = 2
+		f.AddBatch(extra.Batches[0])
+		return f
+	}
+	cases := []struct {
+		name    string
+		files   func(t *testing.T) (*ach.File, *ach.File)
+		heading string
+		sign    string
+		other   string
+	}{
+		{"only in right", func(t *testing.T) (*ach.File, *ach.File) { return readPPD(t), withExtraBatch(t) }, "Batch 0000002 PPD only in right.ach", "+ ", "- "},
+		{"only in left", func(t *testing.T) (*ach.File, *ach.File) { return withExtraBatch(t), readPPD(t) }, "Batch 0000002 PPD only in left.ach", "- ", "+ "},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			left, right := tc.files(t)
+			out := diffText(t, left, right)
+			require.Contains(t, out, tc.heading)
+
+			start := strings.Index(out, "Entry 121042880000001")
+			require.GreaterOrEqual(t, start, 0, out)
+			entry := out[start:]
+			end := strings.Index(entry, "BatchControl")
+			require.Greater(t, end, 0, out)
+			entry = entry[:end]
+			require.Contains(t, entry, "Receiver Account Name")
+			require.Contains(t, entry, "\n    "+tc.sign)
+			require.NotContains(t, entry, "\n    "+tc.other)
+		})
+	}
+}
+
+func TestDiffFiles_iatBatchControl(t *testing.T) {
+	cases := []struct {
+		name string
+		set  func(bc *ach.BatchControl)
+	}{
+		{"EntryAddendaCount", func(bc *ach.BatchControl) { bc.EntryAddendaCount = 424242 }},
+		{"EntryHash", func(bc *ach.BatchControl) { bc.EntryHash = 424242 }},
+		{"TotalDebits", func(bc *ach.BatchControl) { bc.TotalDebitEntryDollarAmount = 424242 }},
+		{"TotalCredits", func(bc *ach.BatchControl) { bc.TotalCreditEntryDollarAmount = 424242 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			left, err := ach.ReadFile(testdataPath("iat-debit.ach"))
+			require.NoError(t, err)
+			right, err := ach.ReadFile(testdataPath("iat-debit.ach"))
+			require.NoError(t, err)
+			require.NotEmpty(t, right.IATBatches)
+			tc.set(right.IATBatches[0].GetControl())
+
+			out := diffText(t, left, right)
+			require.Contains(t, out, "IAT Batch")
+			i := strings.Index(out, "BatchControl")
+			require.GreaterOrEqual(t, i, 0, out)
+			ctrl := out[i:]
+			require.Contains(t, ctrl, tc.name)
+			require.Contains(t, ctrl, "424242")
+		})
+	}
+}
+
+func TestDiffFiles_iatBatchOnlyInLeft(t *testing.T) {
+	left, err := ach.ReadFile(testdataPath("iat-debit.ach"))
+	require.NoError(t, err)
+	require.Len(t, left.IATBatches, 1)
+
+	right, err := ach.ReadFile(testdataPath("iat-debit.ach"))
+	require.NoError(t, err)
+	right.IATBatches = nil
+
+	out := diffText(t, left, right)
+	require.Contains(t, out, "IAT Batch 0000001 only in left.ach")
+	require.NotContains(t, out, "only in right.ach")
+	i := strings.Index(out, "BatchControl")
+	require.GreaterOrEqual(t, i, 0, out)
+	ctrl := out[i:]
+	require.Contains(t, ctrl, "\n    - ")
+	require.NotContains(t, ctrl, "\n    + ")
+}
+
+func TestDiffFiles_iatCurrencyCodes(t *testing.T) {
+	cases := []struct {
+		name   string
+		field  func(h *ach.IATBatchHeader) *string
+		column string
+		other  string
+	}{
+		{"destination currency", func(h *ach.IATBatchHeader) *string { return &h.ISODestinationCurrencyCode }, "ISODestinationCurrencyCode", "ISOOriginatingCurrencyCode"},
+		{"originating currency", func(h *ach.IATBatchHeader) *string { return &h.ISOOriginatingCurrencyCode }, "ISOOriginatingCurrencyCode", "ISODestinationCurrencyCode"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			left, err := ach.ReadFile(testdataPath("iat-debit.ach"))
+			require.NoError(t, err)
+			right, err := ach.ReadFile(testdataPath("iat-debit.ach"))
+			require.NoError(t, err)
+			old := strings.TrimSpace(*tc.field(left.IATBatches[0].GetHeader()))
+			require.NotEmpty(t, old)
+			require.NotEqual(t, "EUR", old)
+			*tc.field(right.IATBatches[0].GetHeader()) = "EUR"
+
+			out := diffText(t, left, right)
+			require.Contains(t, out, "IATBatchHeader")
+			require.Contains(t, out, tc.column)
+			require.Contains(t, out, old)
+			require.Contains(t, out, "EUR")
+			require.NotContains(t, out, tc.other)
+		})
+	}
+}
+
+func TestDiffFiles_iatForeignPaymentAmount(t *testing.T) {
+	left, err := ach.ReadFile(testdataPath("iat-debit.ach"))
+	require.NoError(t, err)
+	right, err := ach.ReadFile(testdataPath("iat-debit.ach"))
+	require.NoError(t, err)
+
+	entries := right.IATBatches[0].GetEntries()
+	require.NotEmpty(t, entries)
+	require.NotNil(t, entries[0].Addenda10)
+	require.Equal(t, 100000, entries[0].Addenda10.ForeignPaymentAmount)
+	entries[0].Addenda10.ForeignPaymentAmount = 424242
+
+	out := diffText(t, left, right)
+	require.Contains(t, out, "IAT Batch")
+	require.Contains(t, out, "Addenda10")
+	require.Contains(t, out, "ForeignPaymentAmount")
+	require.Contains(t, out, "100000")
+	require.Contains(t, out, "424242")
+}
+
+func TestAddenda99DishonoredColsReasonCodes(t *testing.T) {
+	left := &ach.Addenda99Dishonored{DishonoredReturnReasonCode: "R61", ReturnReasonCode: "R01"}
+	right := &ach.Addenda99Dishonored{DishonoredReturnReasonCode: "R67", ReturnReasonCode: "R03"}
+
+	got := map[string]col{}
+	for _, c := range addenda99DishonoredCols(left, right) {
+		got[c.name] = c
+	}
+
+	require.Equal(t, col{"DishonoredReturnReasonCode", "R61", "R67"}, got["DishonoredReturnReasonCode"])
+	require.Equal(t, col{"ReturnReasonCode", "R01", "R03"}, got["ReturnReasonCode"])
 }
