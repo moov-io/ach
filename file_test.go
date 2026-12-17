@@ -3907,3 +3907,36 @@ func TestFileSegmentADVFileEveryTransactionCode(t *testing.T) {
 		})
 	}
 }
+
+func TestFile__JSONIATBatchEntries(t *testing.T) {
+	bs, err := os.ReadFile(filepath.Join("test", "testdata", "iat-debit.json"))
+	require.NoError(t, err)
+
+	read := func(t *testing.T, change func(entries []any) any) (*File, error) {
+		t.Helper()
+		var contents map[string]any
+		require.NoError(t, json.Unmarshal(bs, &contents))
+		batch := contents["IATBatches"].([]any)[0].(map[string]any)
+		batch["IATEntryDetails"] = change(batch["IATEntryDetails"].([]any))
+		changed, err := json.Marshal(contents)
+		require.NoError(t, err)
+		return FileFromJSON(changed)
+	}
+
+	t.Run("null next to an entry is left out", func(t *testing.T) {
+		original, err := FileFromJSON(bs)
+		require.NoError(t, err)
+		file, err := read(t, func(entries []any) any { return append([]any{nil}, entries...) })
+		require.NoError(t, err)
+		require.Len(t, file.IATBatches, 1)
+		require.Len(t, file.IATBatches[0].Entries, len(original.IATBatches[0].Entries))
+	})
+
+	// A batch that can't be built is an error, so it isn't dropped from the file
+	for name, entries := range map[string]any{"only null": []any{nil}, "empty": []any{}, "null list": nil} {
+		t.Run(name, func(t *testing.T) {
+			_, err := read(t, func([]any) any { return entries })
+			require.ErrorContains(t, err, "entries must have Entry Record(s) to be built")
+		})
+	}
+}

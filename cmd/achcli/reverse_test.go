@@ -276,13 +276,13 @@ func TestReverseCLI(t *testing.T) {
 		require.Contains(t, out, "REVERSAL ")
 	})
 
-	t.Run("json IAT batch with only null entries", func(t *testing.T) {
-		out, stderr, code := run(t, nil, "-reverse=261215", withBatch("IATBatches", "iat-debit.json", true, func(batch map[string]any) {
-			batch["IATEntryDetails"] = []any{nil}
-		}))
-		require.Equal(t, 0, code, stderr)
-		require.Contains(t, out, "REVERSAL ")
-	})
+	// An IAT batch without entries, next to a batch that can be reversed
+	iatEntries := func(entries any) string {
+		t.Helper()
+		return withBatch("IATBatches", "iat-debit.json", true, func(batch map[string]any) {
+			batch["IATEntryDetails"] = entries
+		})
+	}
 
 	failures := []struct {
 		name string
@@ -327,6 +327,8 @@ func TestReverseCLI(t *testing.T) {
 		{"json null IAT entry", []string{"-reverse=261215", withBatch("IATBatches", "iat-debit.json", true, func(batch map[string]any) {
 			batch["IATEntryDetails"] = append([]any{nil}, batch["IATEntryDetails"].([]any)...)
 		})}, ach.ErrReversingIATBatches.Error()},
+		{"json IAT batch with only null entries", []string{"-reverse=261215", iatEntries([]any{nil})}, "entries must have Entry Record(s) to be built"},
+		{"json IAT batch with no entries", []string{"-reverse=261215", iatEntries([]any{})}, "entries must have Entry Record(s) to be built"},
 		{"json name that can't be encoded", []string{"-reverse=261215", write("name.json", unencodableJSON)}, "writing reversal"},
 		{"IAT", []string{"-reverse=261215", testdataPath("iat-debit.ach")}, ach.ErrReversingIATBatches.Error()},
 		{"ADV", []string{"-reverse=261215", testdataPath("adv.ach")}, ach.ErrReversingADVBatches.Error()},

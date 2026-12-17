@@ -504,9 +504,6 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 
 		// Filter out nil entries, like for the other batches
 		iatBatch.Entries = slices.DeleteFunc(iatBatch.Entries, func(e *IATEntryDetail) bool { return e == nil })
-		if len(iatBatch.Entries) == 0 {
-			continue
-		}
 		for _, e := range iatBatch.Entries {
 			setIATEntryRecordType(e)
 			e.SetValidation(f.validateOpts)
