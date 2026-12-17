@@ -27,8 +27,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/igrmk/treemap/v2"
 	"golang.org/x/sync/errgroup"
@@ -527,7 +530,7 @@ func (outf *outFile) add(incoming *File) error {
 			if entry == nil {
 				continue
 			}
-			if current == nil || current.entries.Contains(entry.TraceNumber) {
+			if current == nil || current.entries.Contains(entry.TraceNumberField()) {
 				current = findOutBatch(bh, outFile.batches, entry)
 				if current == nil {
 					current = &batch{
@@ -536,9 +539,11 @@ func (outf *outFile) add(incoming *File) error {
 						validateOpts: incomingValidateOpts,
 					}
 					outFile.batches = append(outFile.batches, current)
+				} else {
+					current.validateOpts = keepTraceNumbers(current.validateOpts, incomingValidateOpts)
 				}
 			}
-			current.entries.Set(entry.TraceNumber, entry)
+			current.entries.Set(entry.TraceNumberField(), entry)
 		}
 	}
 
@@ -555,7 +560,7 @@ func (outf *outFile) add(incoming *File) error {
 			if entry == nil {
 				continue
 			}
-			if current == nil || current.entries.Contains(entry.TraceNumber) {
+			if current == nil || current.entries.Contains(entry.TraceNumberField()) {
 				current = findOutIATBatch(ibh, outFile.iatBatches, entry)
 				if current == nil {
 					current = &iatBatch{
@@ -564,13 +569,91 @@ func (outf *outFile) add(incoming *File) error {
 						validateOpts: incomingValidateOpts,
 					}
 					outFile.iatBatches = append(outFile.iatBatches, current)
+				} else {
+					current.validateOpts = keepTraceNumbers(current.validateOpts, incomingValidateOpts)
 				}
 			}
-			current.entries.Set(entry.TraceNumber, entry)
+			current.entries.Set(entry.TraceNumberField(), entry)
 		}
 	}
 
 	return nil
+}
+
+// keepTraceNumbers returns the ValidateOpts of a batch that entries from another file are added to.
+// Batch.Create assigns new trace numbers unless it's told to accept ones from another ODFI, so that is
+// carried over. CustomTraceNumbers becomes BypassOriginValidation, because it also skips other checks.
+// None of the incoming file's other options apply, so the batch is still checked for them.
+func keepTraceNumbers(current, incoming *ValidateOpts) *ValidateOpts {
+	if incoming == nil || (!incoming.BypassOriginValidation && !incoming.CustomTraceNumbers) {
+		return current
+	}
+	return current.merge(&ValidateOpts{BypassOriginValidation: true})
+}
+
+// padTraceNumber adds the leading zeros that a trace number is written with. Batches are sorted by the
+// written value, but Batch.Create compares the original ones. An empty trace number is kept, so that
+// it's still reported as missing.
+func padTraceNumber(traceNumber string) string {
+	if traceNumber == "" {
+		return ""
+	}
+	return strings.Repeat("0", max(0, 15-utf8.RuneCountInString(traceNumber))) + traceNumber
+}
+
+type tracedEntry interface {
+	TraceNumberField() string
+	traceNumber() string
+}
+
+// replacesTraceNumber returns true when Batch.Create assigns a new trace number to the entry.
+func replacesTraceNumber(entry tracedEntry, odfi string, opts *ValidateOpts) bool {
+	if opts != nil && (opts.BypassOriginValidation || opts.CustomTraceNumbers) {
+		return false
+	}
+	entryODFI, err := strconv.Atoi(entry.TraceNumberField()[:8])
+	if err != nil {
+		return false // Create returns the error
+	}
+	batchODFI, err := strconv.Atoi(odfi)
+	return err == nil && entryODFI != batchODFI
+}
+
+// numberEntries gives the entries of a merged batch the trace numbers that they are written with, and sorts
+// them by it. Entries from another ODFI get the lowest numbers that no other entry has. Batch.Create would
+// use their position, which can be the number of an entry that keeps its own.
+func numberEntries[E tracedEntry](entries []E, odfi string, opts *ValidateOpts, withTraceNumber func(E, string) E) {
+	var replaced []int
+	taken := make(map[string]bool, len(entries))
+	for i, entry := range entries {
+		if replacesTraceNumber(entry, odfi, opts) {
+			replaced = append(replaced, i)
+		} else {
+			taken[entry.TraceNumberField()] = true
+		}
+	}
+
+	seq := 1
+	for _, i := range replaced {
+		traceNumber := fmt.Sprintf("%s%07d", odfi, seq)
+		for taken[traceNumber] {
+			seq++
+			traceNumber = fmt.Sprintf("%s%07d", odfi, seq)
+		}
+		seq++
+		entries[i] = withTraceNumber(entries[i], traceNumber)
+	}
+	if len(replaced) > 0 {
+		slices.SortStableFunc(entries, func(a, b E) int {
+			return strings.Compare(a.TraceNumberField(), b.TraceNumberField())
+		})
+	}
+
+	for i, entry := range entries {
+		if traceNumber := padTraceNumber(entry.traceNumber()); traceNumber != entry.traceNumber() {
+			entries[i] = withTraceNumber(entry, traceNumber)
+		}
+	}
 }
 
 func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
@@ -644,6 +727,7 @@ func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
 			overflow:
 				// Close out the current batch and file since we exceeded some limit
 				if len(batch.GetEntries()) > 0 {
+					nextBatch.numberEntries(batch.GetEntries())
 					err = batch.Create()
 					if err != nil {
 						return nil, fmt.Errorf("problem creating batch for new file/batch: %w", err)
@@ -695,6 +779,7 @@ func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
 			}
 
 			if len(batch.GetEntries()) > 0 {
+				nextBatch.numberEntries(batch.GetEntries())
 				err = batch.Create()
 				if err != nil {
 					return nil, fmt.Errorf("problem creating batch for outfile: %w", err)
@@ -754,6 +839,7 @@ func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
 			iatOverflow:
 				// Close out the current batch and file since we exceeded some limit
 				if len(iatBatch.Entries) > 0 {
+					nextBatch.numberEntries(iatBatch.Entries)
 					err := iatBatch.Create()
 					if err != nil {
 						return nil, fmt.Errorf("problem creating IAT batch for new file/batch: %w", err)
@@ -807,6 +893,7 @@ func convertToFiles(sorted *outFile, conditions Conditions) ([]*File, error) {
 			}
 
 			if len(iatBatch.Entries) > 0 {
+				nextBatch.numberEntries(iatBatch.Entries)
 				err := iatBatch.Create()
 				if err != nil {
 					return nil, fmt.Errorf("problem creating IAT batch for outfile: %w", err)
@@ -836,12 +923,57 @@ type batch struct {
 	validateOpts *ValidateOpts
 }
 
+// numberEntries sets the trace numbers in copies of the entries, because the incoming file may still be in use
+func (b *batch) numberEntries(entries []*EntryDetail) {
+	numberEntries(entries, b.header.ODFIIdentificationField(), b.validateOpts, (*EntryDetail).withTraceNumber)
+}
+
 // iatBatch contains an IATBatchHeader and tree of IAT entries sorted by TraceNumber,
 // which allows for faster lookup and insertion into an ACH file
 type iatBatch struct {
 	header       IATBatchHeader
 	entries      *treemap.TreeMap[string, *IATEntryDetail]
 	validateOpts *ValidateOpts
+}
+
+// numberEntries does the same as batch.numberEntries
+func (b *iatBatch) numberEntries(entries []*IATEntryDetail) {
+	numberEntries(entries, b.header.ODFIIdentificationField(), b.validateOpts, (*IATEntryDetail).withTraceNumber)
+}
+
+func (ed *EntryDetail) traceNumber() string       { return ed.TraceNumber }
+func (iatEd *IATEntryDetail) traceNumber() string { return iatEd.TraceNumber }
+
+// withTraceNumber returns a copy of the entry with another trace number. The addenda records are copied too,
+// because the ones that repeat the trace number change here, and Batch.Create sets the sequence of others.
+func (ed *EntryDetail) withTraceNumber(traceNumber string) *EntryDetail {
+	out := cloneSegmentEntryDetail(ed)
+	out.TraceNumber = traceNumber
+	if out.Addenda02 != nil {
+		out.Addenda02.TraceNumber = traceNumber
+	}
+	if out.Addenda98 != nil {
+		out.Addenda98.TraceNumber = traceNumber
+	}
+	if out.Addenda98Refused != nil {
+		out.Addenda98Refused.TraceNumber = traceNumber
+	}
+	if out.Addenda99 != nil {
+		out.Addenda99.TraceNumber = traceNumber
+	}
+	if out.Addenda99Contested != nil {
+		out.Addenda99Contested.TraceNumber = traceNumber
+	}
+	if out.Addenda99Dishonored != nil {
+		out.Addenda99Dishonored.TraceNumber = traceNumber
+	}
+	return out
+}
+
+func (iatEd *IATEntryDetail) withTraceNumber(traceNumber string) *IATEntryDetail {
+	out := cloneSegmentIATEntryDetail(iatEd)
+	out.TraceNumber = traceNumber
+	return out
 }
 
 // pickOutFile will search for an existing outFile matching the FileHeader Origin and Destination.
@@ -873,7 +1005,7 @@ func findOutBatch(bh *BatchHeader, batches []*batch, entry *EntryDetail) *batch 
 			// Make sure this batch doesn't contain the TraceNumber already
 			var found bool
 			if entry != nil {
-				found = batches[i].entries.Contains(entry.TraceNumber)
+				found = batches[i].entries.Contains(entry.TraceNumberField())
 			}
 			if !found {
 				return batches[i]
@@ -900,7 +1032,7 @@ func findOutIATBatch(bh *IATBatchHeader, batches []*iatBatch, entry *IATEntryDet
 			// Make sure this batch doesn't contain the TraceNumber already
 			var found bool
 			if entry != nil {
-				found = batches[i].entries.Contains(entry.TraceNumber)
+				found = batches[i].entries.Contains(entry.TraceNumberField())
 			}
 			if !found {
 				return batches[i]
