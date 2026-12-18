@@ -254,3 +254,37 @@ func TestDescribeADV(t *testing.T) {
 	require.Regexp(t, `280 \(Accounting Advice\)\s+000002\s+0046276020\s+250000\s+50000\s+Company Name, Inc\s+12104288\s+0000001`, out)
 	require.Regexp(t, `000001\s+000001\s+00000002\s+250000\s+50000`, out)
 }
+
+func TestDescribeBatchControlServiceClassCode(t *testing.T) {
+	t.Run("regular batch", func(t *testing.T) {
+		file, err := ach.ReadFile(filepath.Join("..", "..", "..", "test", "testdata", "ppd-debit.ach"))
+		require.NoError(t, err)
+
+		file.Batches[0].GetHeader().ServiceClassCode = ach.MixedDebitsAndCredits
+		file.Batches[0].GetControl().ServiceClassCode = ach.DebitsOnly
+
+		var buf bytes.Buffer
+		File(&buf, file, nil)
+		out := buf.String()
+
+		require.Contains(t, out, "200 (Mixed Debits/Credits)")
+		require.Contains(t, out, "225 (Debits  Only)")
+		require.NotContains(t, out, "225 (Mixed Debits/Credits)")
+	})
+
+	t.Run("IAT batch", func(t *testing.T) {
+		file, err := ach.ReadFile(filepath.Join("..", "..", "..", "test", "testdata", "iat-debit.ach"))
+		require.NoError(t, err)
+
+		file.IATBatches[0].Header.ServiceClassCode = ach.MixedDebitsAndCredits
+		file.IATBatches[0].Control.ServiceClassCode = ach.DebitsOnly
+
+		var buf bytes.Buffer
+		File(&buf, file, nil)
+		out := buf.String()
+
+		require.Contains(t, out, "200 (Mixed Debits/Credits)")
+		require.Contains(t, out, "225 (Debits  Only)")
+		require.NotContains(t, out, "225 (Mixed Debits/Credits)")
+	})
+}
