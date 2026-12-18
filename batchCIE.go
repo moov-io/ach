@@ -60,9 +60,8 @@ func (batch *BatchCIE) Validate() error {
 		return batch.Error("StandardEntryClassCode", ErrBatchSECType, CIE)
 	}
 
-	// CIE detail entries can only be a credit, ServiceClassCode must allow credit
-	switch batch.Header.ServiceClassCode {
-	case DebitsOnly:
+	// Forward CIE batches can only have credit entries, but REVERSAL batches can only have debits
+	if batch.Header.ServiceClassCode == DebitsOnly && !batch.IsReversal() {
 		return batch.Error("ServiceClassCode", ErrBatchServiceClassCode, batch.Header.ServiceClassCode)
 	}
 
@@ -78,9 +77,18 @@ func (batch *BatchCIE) Validate() error {
 func (batch *BatchCIE) InvalidEntries() []InvalidEntry {
 	var out []InvalidEntry
 
+	isReversal := batch.IsReversal()
+
 	for _, entry := range batch.Entries {
-		// CIE detail entries must be a debit
-		if entry.CreditOrDebit() != "C" {
+		// Forward CIE batches can only have credit entries, but REVERSAL batches can only have debits
+		if isReversal {
+			if entry.CreditOrDebit() != "D" {
+				out = append(out, InvalidEntry{
+					Entry: entry,
+					Error: batch.Error("TransactionCode", ErrBatchDebitOnly, entry.TransactionCode),
+				})
+			}
+		} else if entry.CreditOrDebit() != "C" {
 			out = append(out, InvalidEntry{
 				Entry: entry,
 				Error: batch.Error("TransactionCode", ErrBatchDebitOnly, entry.TransactionCode),
