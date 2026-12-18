@@ -2435,3 +2435,76 @@ func TestReaderMaxLinesBoundary(t *testing.T) {
 		t.Errorf("expected ErrFileTooLong, got %v", err)
 	}
 }
+
+func TestReadADV_ValidateOpts(t *testing.T) {
+	t.Run("CustomReturnCodes on Addenda99", func(t *testing.T) {
+		bs, err := os.ReadFile(filepath.Join("test", "testdata", "adv-return.json"))
+		require.NoError(t, err)
+		file, err := FileFromJSON(bs)
+		require.NoError(t, err)
+
+		var buf bytes.Buffer
+		require.NoError(t, NewWriter(&buf).Write(file))
+		raw := strings.Replace(buf.String(), "799R14", "799R99", 1)
+
+		_, err = NewReader(strings.NewReader(raw)).Read()
+		require.True(t, base.Has(err, ErrAddenda99ReturnCode), "expected ErrAddenda99ReturnCode, got %v", err)
+
+		r := NewReader(strings.NewReader(raw))
+		r.SetValidation(&ValidateOpts{CustomReturnCodes: true})
+		got, err := r.Read()
+		require.NoError(t, err)
+		require.Equal(t, "R99", got.Batches[0].GetADVEntries()[0].Addenda99.ReturnCode)
+	})
+
+	t.Run("AllowSpecialCharacters on ADVBatchControl", func(t *testing.T) {
+		bs, err := os.ReadFile(filepath.Join("test", "testdata", "adv.ach"))
+		require.NoError(t, err)
+		raw := strings.Replace(string(bs), "Company Name, Inc", "Łomża Bank Polska", 1)
+
+		_, err = NewReaderWithContentType(strings.NewReader(raw), "plain/text; charset=utf-8").Read()
+		require.True(t, base.Has(err, ErrNonAlphanumeric), "expected ErrNonAlphanumeric, got %v", err)
+
+		r := NewReaderWithContentType(strings.NewReader(raw), "plain/text; charset=utf-8")
+		r.SetValidation(&ValidateOpts{AllowSpecialCharacters: true})
+		got, err := r.Read()
+		require.NoError(t, err)
+		require.Equal(t, "Łomża Bank Polska", got.Batches[0].GetADVControl().ACHOperatorData)
+	})
+}
+
+func TestReadIAT_ValidateOpts(t *testing.T) {
+	bs, err := os.ReadFile(filepath.Join("test", "testdata", "iat-addenda99.ach"))
+	require.NoError(t, err)
+	baseRaw := string(bs)
+
+	t.Run("CustomReturnCodes on Addenda99", func(t *testing.T) {
+		raw := strings.Replace(baseRaw, "799R01", "799R99", 1)
+
+		_, err := NewReader(strings.NewReader(raw)).Read()
+		require.True(t, base.Has(err, ErrAddenda99ReturnCode), "expected ErrAddenda99ReturnCode, got %v", err)
+
+		r := NewReader(strings.NewReader(raw))
+		r.SetValidation(&ValidateOpts{CustomReturnCodes: true})
+		got, err := r.Read()
+		require.NoError(t, err)
+		require.Equal(t, "R99", got.IATBatches[0].GetEntries()[0].Addenda99.ReturnCode)
+	})
+
+	t.Run("AllowSpecialCharacters on IAT BatchControl", func(t *testing.T) {
+		oldCtrl := "82200000090012104288000000000000000000100000                                   231380100000001"
+		newCtrl := "82200000090012104288000000000000000000100000          Łomża                    231380100000001"
+		raw := strings.Replace(baseRaw, oldCtrl, newCtrl, 1)
+
+		_, err := NewReaderWithContentType(strings.NewReader(raw), "plain/text; charset=utf-8").Read()
+		require.True(t, base.Has(err, ErrNonAlphanumeric), "expected ErrNonAlphanumeric, got %v", err)
+
+		r := NewReaderWithContentType(strings.NewReader(raw), "plain/text; charset=utf-8")
+		r.SetValidation(&ValidateOpts{AllowSpecialCharacters: true})
+		got, err := r.Read()
+		require.NoError(t, err)
+		require.Equal(t, "Łomża", got.IATBatches[0].GetControl().MessageAuthenticationCode)
+		require.NoError(t, got.IATBatches[0].Create())
+		require.NoError(t, got.IATBatches[0].GetControl().Validate())
+	})
+}
