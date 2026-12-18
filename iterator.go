@@ -181,7 +181,10 @@ func (i *Iterator) NextEntry() (*BatchHeader, *EntryDetail, error) {
 // Returns an error if the file is malformed or if the max lines limit is exceeded. Unless
 // SetValidation turns batch validation off, that includes an entry without one of its mandatory
 // addenda (10 to 16) and a batch control that doesn't match its batch. A batch control error is
-// returned in place of the batch's last entry.
+// returned in place of the batch's last entry. Entries already returned from that batch belong
+// to a batch that failed validation.
+// After an error, the rest of the current IAT batch is dropped: remaining records are
+// skipped or return errors, and are never attached to an entry already returned.
 // Batches that are not IAT are skipped: use NextEntry to read them. A skipped batch is still
 // validated as Reader.Read validates it, so an invalid one returns an error. Both methods read
 // from the same input, so a file with both kinds of batches needs one Iterator for each.
@@ -189,6 +192,9 @@ func (i *Iterator) NextIATEntry() (*IATBatchHeader, *IATEntryDetail, error) {
 	for {
 		more, err := i.readNextRecord()
 		if err != nil || !more {
+			if err != nil {
+				i.reader.IATCurrentBatch = IATBatch{}
+			}
 			return nil, nil, err
 		}
 		batch := &i.reader.IATCurrentBatch
@@ -201,9 +207,11 @@ func (i *Iterator) NextIATEntry() (*IATBatchHeader, *IATEntryDetail, error) {
 		}
 		bh, ed := batch.GetHeader(), entries[len(entries)-1]
 		if err := i.readAddenda(i.endIATBatch); err != nil {
+			i.reader.IATCurrentBatch = IATBatch{}
 			return nil, nil, err
 		}
 		if err := i.checkIATAddenda(ed); err != nil {
+			i.reader.IATCurrentBatch = IATBatch{}
 			return nil, nil, err
 		}
 		return bh, ed, nil
@@ -218,6 +226,9 @@ func (i *Iterator) endIATBatch(control string) error {
 	}
 	// readLine parses the batch control, validates the batch and clears it.
 	if err := i.reader.readLine(control); err != nil {
+		// parseBatchControl can fail before Reader clears IATCurrentBatch.
+		// Drop the batch so a later NextIATEntry cannot return the withheld last entry.
+		i.reader.IATCurrentBatch = IATBatch{}
 		return fmt.Errorf("reading line %d failed: %w", i.reader.lineNum, err)
 	}
 	return nil
@@ -249,6 +260,11 @@ func (i *Iterator) nextLine() (string, error) {
 			return "", fmt.Errorf("line %d: %w", i.reader.lineNum, ErrFileTooLong)
 		}
 		if line != "" && !allSpaces(line) {
+			// The scanner can return records that it read along with a read error.
+			// Stop at the error before parsing the record, including addenda.
+			if err := i.scanner.Err(); err != nil {
+				return "", fmt.Errorf("scanning line %d failed: %w", i.reader.lineNum, err)
+			}
 			return line, nil
 		}
 	}
@@ -261,16 +277,9 @@ func (i *Iterator) nextLine() (string, error) {
 // readNextRecord parses the next record into the reader's current batch.
 // It returns false at the end of the input.
 func (i *Iterator) readNextRecord() (bool, error) {
-	fromCache := i.cachedLine != ""
 	line, err := i.nextLine()
 	if err != nil || line == "" {
 		return false, err
-	}
-	if !fromCache {
-		// The scanner can return records that it read along with a read error. Stop at the error.
-		if err := i.scanner.Err(); err != nil {
-			return false, fmt.Errorf("scanning line %d failed: %w", i.reader.lineNum+1, err)
-		}
 	}
 	if err := i.reader.readLine(line); err != nil {
 		if !base.Match(err, ErrFileEntryOutsideBatch) {

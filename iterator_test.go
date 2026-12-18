@@ -289,6 +289,28 @@ func TestIterator(t *testing.T) {
 		require.Nil(t, ed)
 	})
 
+	t.Run("read error with later records still buffered", func(t *testing.T) {
+		// Header and entry arrive in a successful Read. The following records
+		// (addenda or batch control) arrive with a read error. Do not return the entry.
+		path := filepath.Join("test", "testdata", "ppd-debit.ach")
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		records := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+		require.GreaterOrEqual(t, len(records), 4)
+		require.True(t, strings.HasPrefix(records[2], "6"))
+		readErr := errors.New("read failed")
+		iter := NewIterator(&splitErrReader{
+			prefix: []byte(strings.Join(records[:3], "\n") + "\n"),
+			rest:   []byte(strings.Join(records[3:], "\n") + "\n"),
+			err:    readErr,
+		})
+
+		bh, ed, err := iter.NextEntry()
+		require.ErrorIs(t, err, readErr)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
 	t.Run("fixed-width file", func(t *testing.T) {
 		where := filepath.Join("test", "testdata", "ppd-debit-fixedLength.ach")
 
@@ -656,6 +678,29 @@ func TestIterator_IAT(t *testing.T) {
 		require.Nil(t, ed)
 	})
 
+	t.Run("read error with addenda still buffered", func(t *testing.T) {
+		// Header, IAT batch header and entry arrive in a successful Read. The addenda
+		// and batch control arrive with a read error. Do not return the entry.
+		path := filepath.Join("test", "testdata", "iat-debit.ach")
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		records := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+		require.GreaterOrEqual(t, len(records), 4)
+		require.True(t, strings.HasPrefix(records[2], "6"))
+		require.True(t, strings.HasPrefix(records[3], "7"))
+		readErr := errors.New("read failed")
+		iter := NewIterator(&splitErrReader{
+			prefix: []byte(strings.Join(records[:3], "\n") + "\n"),
+			rest:   []byte(strings.Join(records[3:], "\n") + "\n"),
+			err:    readErr,
+		})
+
+		bh, ed, err := iter.NextIATEntry()
+		require.ErrorIs(t, err, readErr)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
 	t.Run("missing mandatory addenda", func(t *testing.T) {
 		// The first of two entries lacks its Addenda10.
 		path := filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach")
@@ -761,6 +806,62 @@ func TestIterator_IAT(t *testing.T) {
 			require.NotNil(t, bh, "NextEntry ended without an error")
 		}
 	})
+
+	t.Run("invalid IAT control is not returned on a later call", func(t *testing.T) {
+		// A control record that fails its own Validate is rejected before Reader
+		// clears IATCurrentBatch. Continuing must not yield the withheld last entry.
+		path := filepath.Join("test", "testdata", "iat-debit.ach")
+		data := changedRecords(t, path, func(records []string) []string {
+			require.True(t, strings.HasPrefix(records[12], "822"))
+			records[12] = "8999" + records[12][4:]
+			return records
+		})
+		iter := NewIterator(bytes.NewReader(data))
+
+		bh, ed, err := iter.NextIATEntry()
+		require.Error(t, err)
+		require.ErrorContains(t, err, "ServiceClassCode")
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+
+		bh, ed, err = iter.NextIATEntry()
+		require.NoError(t, err)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
+	t.Run("invalid later entry is not mixed into an earlier entry", func(t *testing.T) {
+		// After a valid entry, a second entry that fails Validate must not be
+		// applied as addenda onto the first entry on a later call.
+		path := filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach")
+		data := changedRecords(t, path, func(records []string) []string {
+			require.True(t, strings.HasPrefix(records[13], "622"))
+			records[13] = "690" + records[13][3:]
+			return records
+		})
+		iter := NewIterator(bytes.NewReader(data))
+
+		bh, ed, err := iter.NextIATEntry()
+		require.NoError(t, err)
+		require.NotNil(t, bh)
+		require.NotNil(t, ed)
+		require.Equal(t, CheckingDebit, ed.TransactionCode)
+		require.Equal(t, "BEK Solutions", strings.TrimSpace(ed.Addenda11.OriginatorName))
+		first := ed
+
+		bh, ed, err = iter.NextIATEntry()
+		require.Error(t, err)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+
+		bh, ed, err = iter.NextIATEntry()
+		require.Error(t, err)
+		require.ErrorContains(t, err, "addenda outside of entry")
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+		require.Equal(t, "BEK Enterprises", strings.TrimSpace(first.Addenda10.Name))
+		require.Equal(t, "BEK Solutions", strings.TrimSpace(first.Addenda11.OriginatorName))
+	})
 }
 
 // changedRecords returns the records of the file at path after change, one per line.
@@ -782,5 +883,23 @@ type dataErrReader struct {
 func (r *dataErrReader) Read(p []byte) (int, error) {
 	n := copy(p, r.data)
 	r.data = r.data[n:]
+	return n, r.err
+}
+
+// splitErrReader returns prefix with no error, then rest with err.
+type splitErrReader struct {
+	prefix []byte
+	rest   []byte
+	err    error
+}
+
+func (r *splitErrReader) Read(p []byte) (int, error) {
+	if len(r.prefix) > 0 {
+		n := copy(p, r.prefix)
+		r.prefix = r.prefix[n:]
+		return n, nil
+	}
+	n := copy(p, r.rest)
+	r.rest = r.rest[n:]
 	return n, r.err
 }
