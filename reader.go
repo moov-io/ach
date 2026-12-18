@@ -731,6 +731,7 @@ func (r *Reader) parseADVAddenda() error {
 	addenda99 := NewAddenda99()
 	addenda99.Parse(r.line)
 	addenda99.LineNumber = r.lineNum
+	addenda99.SetValidation(r.File.validateOpts)
 
 	if err := maybeValidate(addenda99, r.File.validateOpts); err != nil {
 		return r.parseError(err)
@@ -751,6 +752,7 @@ func (r *Reader) parseBatchControl() error {
 	}
 	if r.currentBatch != nil {
 		if r.currentBatch.GetHeader().StandardEntryClassCode == ADV {
+			r.currentBatch.GetADVControl().SetValidation(r.File.validateOpts)
 			r.currentBatch.GetADVControl().Parse(r.line)
 			r.currentBatch.GetADVControl().LineNumber = r.lineNum
 			if err := maybeValidate(r.currentBatch.GetADVControl(), r.File.validateOpts); err != nil {
@@ -767,6 +769,8 @@ func (r *Reader) parseBatchControl() error {
 	} else {
 		r.IATCurrentBatch.GetControl().Parse(r.line)
 		r.IATCurrentBatch.GetControl().LineNumber = r.lineNum
+		// SetValidation after Parse because IATBatchHeader does not honor PreserveSpaces.
+		r.IATCurrentBatch.GetControl().SetValidation(r.File.validateOpts)
 		if err := maybeValidate(r.IATCurrentBatch.GetControl(), r.File.validateOpts); err != nil {
 			return r.parseError(err)
 		}
@@ -996,6 +1000,7 @@ func (r *Reader) returnIATAddenda(entryIndex int) error {
 	addenda99 := NewAddenda99()
 	addenda99.Parse(r.line)
 	addenda99.LineNumber = r.lineNum
+	addenda99.SetValidation(r.File.validateOpts)
 	if err := maybeValidate(addenda99, r.File.validateOpts); err != nil {
 		return err
 	}

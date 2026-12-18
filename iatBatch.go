@@ -224,6 +224,7 @@ func (iatBatch *IATBatch) build() error {
 
 	// build a BatchControl record
 	bc := NewBatchControl()
+	bc.SetValidation(iatBatch.validateOpts)
 	iatBatch.Control = bc
 
 	if originalControl != nil {
