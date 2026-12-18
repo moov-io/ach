@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -501,6 +502,8 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 		iatBatch.ID = iatBatch.Header.ID
 		iatBatch.SetValidation(f.validateOpts)
 
+		// Filter out nil entries, like for the other batches
+		iatBatch.Entries = slices.DeleteFunc(iatBatch.Entries, func(e *IATEntryDetail) bool { return e == nil })
 		for _, e := range iatBatch.Entries {
 			setIATEntryRecordType(e)
 			e.SetValidation(f.validateOpts)

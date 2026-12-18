@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/moov-io/ach"
 )
@@ -48,7 +49,7 @@ func validateTotalsFlags(v validationMode) error {
 	if *flagSkipValidation {
 		return fmt.Errorf("%s cannot be combined with -skip-validation", v.flag)
 	}
-	if *flagVersion || *flagDiff || *flagFix || *flagMerge || *flagFlatten || *flagUpdateEED != "" ||
+	if *flagVersion || *flagDiff || *flagFix || *flagMerge || *flagFlatten || *flagUpdateEED != "" || reversing ||
 		*flagMask || *flagMaskAccounts || *flagMaskCorrectedData || *flagMaskNames || *flagPretty || *flagPrettyAmounts {
 		return fmt.Errorf("%s cannot be combined with version, transformation or presentation flags", v.flag)
 	}
@@ -77,7 +78,7 @@ func validateTotalsFiles(v validationMode, paths []string, opts *ach.ValidateOpt
 		if err != nil {
 			failures = append(failures, err)
 		} else if reformatAs != "" {
-			return writeFormat(reformatAs, file)
+			return writeFormat(os.Stdout, reformatAs, file)
 		}
 	}
 	return errors.Join(failures...)

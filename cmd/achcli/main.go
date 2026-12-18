@@ -24,6 +24,7 @@ var (
 	flagFlatten  = flag.Bool("flatten", false, "Flatten batches in each file")
 	flagMerge    = flag.Bool("merge", false, "Merge files before describing")
 	flagReformat = flag.String("reformat", "", "Reformat an incoming ACH file to another format")
+	flagReverse  = flag.String("reverse", "", "Write a reversal of an ACH file to stdout with this EffectiveEntryDate (YYMMDD)")
 
 	flagMask              = flag.Bool("mask", false, "Mask/hide full account numbers and individual names")
 	flagMaskAccounts      = flag.Bool("mask.accounts", false, "Mask/hide full account numbers")
@@ -41,6 +42,11 @@ var (
 	// Fix commands
 	flagFix       = flag.Bool("fix", false, "Trigger fix tasks")
 	flagUpdateEED = flag.String("update-eed", "", "Set the EffectiveEntryDate to a new value")
+
+	// reversing is true when -reverse was given, also when its value is empty.
+	reversing bool
+	// messages is where errors and -v output go. With -reverse stdout only holds the new file.
+	messages = os.Stdout
 )
 
 func main() {
@@ -56,31 +62,32 @@ func main() {
 		}
 		os.Exit(2)
 	}
+	if isFlagSet("reverse") {
+		reversing = true
+		messages = os.Stderr
+	}
 
 	if v, ok := selectedValidation(); ok {
-		if err := validateTotalsFlags(v); err != nil {
-			fmt.Printf("ERROR: %v\n", err)
-			os.Exit(1)
-		}
-		if err := validateTotalsFiles(v, flag.Args(), readValidationOpts(*flagValidateOpts), *flagReformat); err != nil {
-			fmt.Printf("ERROR: %v\n", err)
-			os.Exit(1)
-		}
+		exitOnError(validateTotalsFlags(v))
+		exitOnError(validateTotalsFiles(v, flag.Args(), readValidationOpts(*flagValidateOpts), *flagReformat))
 		if *flagVerbose && *flagReformat == "" {
 			fmt.Printf("Validated %d ACH file(s)\n", len(flag.Args()))
 		}
 		return
 	}
 
-	switch {
-	case *flagVersion:
+	if *flagVersion {
 		fmt.Printf("moov-io/ach:%s cli tool\n", ach.Version)
 		return
-	case *flagVerbose:
-		fmt.Printf("moov-io/ach:%s cli tool\n", ach.Version)
 	}
+	printVerbose("moov-io/ach:%s cli tool\n", ach.Version)
 
 	args := flag.Args()
+
+	if reversing {
+		exitOnError(reverseFile(*flagReverse, *flagReformat, args, readValidationOpts(*flagValidateOpts)))
+		return
+	}
 
 	// error conditions, verify we're okay for whatever the task at hand is
 	switch {
@@ -90,9 +97,7 @@ func main() {
 	}
 
 	// minor debugging
-	if *flagVerbose {
-		fmt.Printf("found %d ACH files to describe: %s\n", len(args), strings.Join(args, ", "))
-	}
+	printVerbose("found %d ACH files to describe: %s\n", len(args), strings.Join(args, ", "))
 
 	// checking input files
 	if len(args) == 0 {
@@ -136,16 +141,35 @@ func main() {
 			fmt.Println("ERROR: -reformat cannot be combined with -mask flags")
 			os.Exit(1)
 		}
-		if err := reformat(*flagReformat, args[0], validateOpts); err != nil {
-			fmt.Printf("ERROR: %v\n", err)
-			os.Exit(1)
-		}
+		exitOnError(reformat(*flagReformat, args[0], validateOpts))
 
 	default:
 		if err := dumpFiles(args, validateOpts); err != nil {
 			fmt.Printf("ERROR: %v\n", err)
 			os.Exit(1)
 		}
+	}
+}
+
+// isFlagSet returns true when the flag was given, also when its value is empty.
+func isFlagSet(name string) bool {
+	found := false
+	flag.Visit(func(f *flag.Flag) {
+		found = found || f.Name == name
+	})
+	return found
+}
+
+func printVerbose(format string, args ...any) {
+	if *flagVerbose {
+		fmt.Fprintf(messages, format, args...)
+	}
+}
+
+func exitOnError(err error) {
+	if err != nil {
+		fmt.Fprintf(messages, "ERROR: %v\n", err)
+		os.Exit(1)
 	}
 }
 
@@ -168,15 +192,12 @@ func readValidationOpts(path string) *ach.ValidateOpts {
 
 	if path != "" {
 		// read config file
-		bs, readErr := os.ReadFile(path)
-		if readErr != nil {
-			fmt.Printf("ERROR: reading validate opts failed: %v\n", readErr)
-			os.Exit(1)
+		bs, err := os.ReadFile(path)
+		if err != nil {
+			exitOnError(fmt.Errorf("reading validate opts failed: %w", err))
 		}
-
 		if err := json.Unmarshal(bs, &opts); err != nil {
-			fmt.Printf("ERROR: unmarshal of validate opts failed: %v\n", err)
-			os.Exit(1)
+			exitOnError(fmt.Errorf("unmarshal of validate opts failed: %w", err))
 		}
 		return &opts
 	}

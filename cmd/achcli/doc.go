@@ -25,6 +25,7 @@ EXAMPLES
   achcli -mask -diff first.ach second.ach  Diff two files with account numbers and names masked
   achcli -reformat=json first.ach      Convert an incoming ACH file into another format (options: ach, json)
   achcli -reformat=json - < file.ach   Read the input from stdin instead of a file
+  achcli -reverse=261215 file.ach      Write a reversal of the file with this Effective Entry Date to stdout
   achcli -diff first.ach - < second.ach  Diff a file against stdin
   achcli -validate opts.json file.ach  Read an ACH File with the provided ValidateOpts
   achcli -validate-totals file.ach     Validate original raw ACH file and batch control totals

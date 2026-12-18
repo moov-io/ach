@@ -7,6 +7,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/moov-io/ach"
@@ -17,19 +18,19 @@ func reformat(as string, filepath string, validateOpts *ach.ValidateOpts) error 
 	if err != nil {
 		return err
 	}
-	return writeFormat(as, file)
+	return writeFormat(os.Stdout, as, file)
 }
 
-func writeFormat(as string, file *ach.File) error {
+func writeFormat(out io.Writer, as string, file *ach.File) error {
 	switch as {
 	case "ach":
-		w := ach.NewWriter(os.Stdout)
+		w := ach.NewWriter(out)
 		if err := w.Write(file); err != nil {
 			return err
 		}
 
 	case "json":
-		if err := json.NewEncoder(os.Stdout).Encode(file); err != nil {
+		if err := json.NewEncoder(out).Encode(file); err != nil {
 			return err
 		}
 
