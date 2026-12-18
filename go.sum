@@ -46,6 +46,8 @@ github.com/mattn/go-isatty v0.0.24 h1:tGZZoVgT/KiqK1c8ocVLeDS8BSWMRd47J3Lbz7vsRe
 github.com/mattn/go-isatty v0.0.24/go.mod h1:nMCL3Zebbrt45jsMDgnfIwz6ydEQApk5oEI3HqDio6A=
 github.com/moov-io/base v0.69.1 h1:Z9e4ZmLv3pF6GZq64kf4Y4DwjFJjQ+VXK2FIIKAEUHI=
 github.com/moov-io/base v0.69.1/go.mod h1:ZUyoJ7z+9CTM91d98dR2nWncL17MstbVHjK7vkU7SSs=
+github.com/moov-io/base v0.69.2 h1:mObPQHWg9CZMLIZFuyZwfKH879EpdbsCjgF4vLWnVFw=
+github.com/moov-io/base v0.69.2/go.mod h1:ZUyoJ7z+9CTM91d98dR2nWncL17MstbVHjK7vkU7SSs=
 github.com/moov-io/iso3166 v0.6.0 h1:BW7b82gNAzGwLSX6zOSY5zJpvSd+wmFif9KC9Ot81t8=
 github.com/moov-io/iso3166 v0.6.0/go.mod h1:zvSrR31xOmCPanKZIjTcJ0VYuQPlVdhepZx4yNmYBHs=
 github.com/moov-io/iso4217 v0.5.1 h1:T4jUKlU/lxijgJGAWmjoxTztRXywCrhI6nJ8IHNULMw=
