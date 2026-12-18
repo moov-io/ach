@@ -25,6 +25,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -71,7 +72,7 @@ func TestIterator(t *testing.T) {
 		}
 	})
 
-	t.Run("skip IAT batches/entries for now", func(t *testing.T) {
+	t.Run("NextEntry skips IAT batches", func(t *testing.T) {
 		path := filepath.Join("test", "testdata", "iat-debit.ach")
 
 		iter := iteratorFromFile(t, path, nil)
@@ -275,6 +276,41 @@ func TestIterator(t *testing.T) {
 		require.ErrorIs(t, err, readErr)
 	})
 
+	t.Run("read error returned with data", func(t *testing.T) {
+		// The iterator stops at the error before it parses the records that came with it.
+		raw, err := os.ReadFile(filepath.Join("test", "testdata", "ppd-debit.ach"))
+		require.NoError(t, err)
+		readErr := errors.New("read failed")
+		iter := NewIterator(&dataErrReader{data: raw, err: readErr})
+
+		bh, ed, err := iter.NextEntry()
+		require.ErrorIs(t, err, readErr)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
+	t.Run("read error with later records still buffered", func(t *testing.T) {
+		// Header and entry arrive in a successful Read. The following records
+		// (addenda or batch control) arrive with a read error. Do not return the entry.
+		path := filepath.Join("test", "testdata", "ppd-debit.ach")
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		records := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+		require.GreaterOrEqual(t, len(records), 4)
+		require.True(t, strings.HasPrefix(records[2], "6"))
+		readErr := errors.New("read failed")
+		iter := NewIterator(&splitErrReader{
+			prefix: []byte(strings.Join(records[:3], "\n") + "\n"),
+			rest:   []byte(strings.Join(records[3:], "\n") + "\n"),
+			err:    readErr,
+		})
+
+		bh, ed, err := iter.NextEntry()
+		require.ErrorIs(t, err, readErr)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
 	t.Run("fixed-width file", func(t *testing.T) {
 		where := filepath.Join("test", "testdata", "ppd-debit-fixedLength.ach")
 
@@ -416,6 +452,30 @@ func ensureFileEqualsIterator(t *testing.T, file *File, iter *Iterator) {
 	}
 }
 
+func ensureFileEqualsIATIterator(t *testing.T, file *File, iter *Iterator) {
+	t.Helper()
+
+	for i := range file.IATBatches {
+		bh := file.IATBatches[i].GetHeader()
+		entries := file.IATBatches[i].GetEntries()
+		for j := range entries {
+			ibh, ied, err := iter.NextIATEntry()
+			require.NoError(t, err, "iterator IAT batch[%d], entry[%d] error: %v", i, j, err)
+			require.NotNil(t, ibh, "IAT batch[%d] entry[%d] header", i, j)
+			require.NotNil(t, ied, "IAT batch[%d] entry[%d] details", i, j)
+
+			require.True(t, bh.Equal(ibh), "IAT batch[%d] headers", i)
+			// Compares the addenda too: Addenda10 to Addenda18, Addenda98 and Addenda99.
+			require.Equal(t, entries[j], ied, "IAT batch[%d] entry[%d] details", i, j)
+		}
+	}
+
+	bh, ed, err := iter.NextIATEntry()
+	require.NoError(t, err)
+	require.Nil(t, bh)
+	require.Nil(t, ed)
+}
+
 func collectEntries(t *testing.T, iter *Iterator) []*EntryDetail {
 	t.Helper()
 
@@ -525,4 +585,321 @@ func entryWithoutLineNumbers(ed *EntryDetail) *EntryDetail {
 		cp.Addenda05[i] = &ac
 	}
 	return &cp
+}
+
+func TestIterator_IAT(t *testing.T) {
+	t.Run("IAT files", func(t *testing.T) {
+		paths := []string{
+			filepath.Join("test", "testdata", "iat-debit.ach"),
+			filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach"),
+			filepath.Join("test", "testdata", "iat-addenda98.ach"),
+			filepath.Join("test", "testdata", "iat-addenda99.ach"),
+			filepath.Join("test", "testdata", "20180713-IAT.ach"),
+			filepath.Join("test", "testdata", "20180716-IAT-A17.ach"),
+			filepath.Join("test", "testdata", "20180716-IAT-A17-A18.ach"),
+			filepath.Join("test", "testdata", "flattenIATBatchesMultipleBatchHeaders.ach"),
+			filepath.Join("test", "ach-iat-read", "iat-credit.ach"),
+		}
+		for _, path := range paths {
+			t.Run(filepath.Base(path), func(t *testing.T) {
+				file := openFile(t, path, nil)
+				require.NotEmpty(t, file.IATBatches)
+
+				ensureFileEqualsIATIterator(t, file, iteratorFromFile(t, path, nil))
+			})
+		}
+	})
+
+	t.Run("IAT and other batches in one file", func(t *testing.T) {
+		path := filepath.Join("test", "testdata", "20110805A.ach")
+		file := openFile(t, path, nil)
+		require.NotEmpty(t, file.Batches)
+		require.NotEmpty(t, file.IATBatches)
+
+		// Each method reads its own kind of batch and skips the other.
+		iter := iteratorFromFile(t, path, nil)
+		ensureFileEqualsIterator(t, file, iter)
+		bh, ed, err := iter.NextEntry()
+		require.NoError(t, err)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+
+		ensureFileEqualsIATIterator(t, file, iteratorFromFile(t, path, nil))
+	})
+
+	t.Run("file without IAT batches", func(t *testing.T) {
+		iter := iteratorFromFile(t, filepath.Join("test", "testdata", "ppd-debit.ach"), nil)
+
+		bh, ed, err := iter.NextIATEntry()
+		require.NoError(t, err)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
+	t.Run("no line breaks", func(t *testing.T) {
+		path := filepath.Join("test", "testdata", "20180716-IAT-A17-A18.ach")
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		data := strings.ReplaceAll(string(raw), "\n", "")
+
+		file, err := NewReader(strings.NewReader(data)).Read()
+		require.NoError(t, err)
+		require.NotEmpty(t, file.IATBatches)
+
+		ensureFileEqualsIATIterator(t, &file, NewIterator(strings.NewReader(data)))
+	})
+
+	t.Run("invalid IAT entry", func(t *testing.T) {
+		iter := iteratorFromFile(t, filepath.Join("test", "testdata", "iat-invalidEntryDetail.ach"), nil)
+
+		bh, ed, err := iter.NextIATEntry()
+		require.Error(t, err)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
+	t.Run("max lines error", func(t *testing.T) {
+		iter := iteratorFromFile(t, filepath.Join("test", "testdata", "iat-debit.ach"), nil)
+		iter.SetMaxLines(3)
+
+		_, _, err := iter.NextIATEntry()
+		require.ErrorIs(t, err, ErrFileTooLong)
+	})
+
+	t.Run("read error returned with data", func(t *testing.T) {
+		raw, err := os.ReadFile(filepath.Join("test", "testdata", "iat-debit.ach"))
+		require.NoError(t, err)
+		readErr := errors.New("read failed")
+		iter := NewIterator(&dataErrReader{data: raw, err: readErr})
+
+		bh, ed, err := iter.NextIATEntry()
+		require.ErrorIs(t, err, readErr)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
+	t.Run("read error with addenda still buffered", func(t *testing.T) {
+		// Header, IAT batch header and entry arrive in a successful Read. The addenda
+		// and batch control arrive with a read error. Do not return the entry.
+		path := filepath.Join("test", "testdata", "iat-debit.ach")
+		raw, err := os.ReadFile(path)
+		require.NoError(t, err)
+		records := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+		require.GreaterOrEqual(t, len(records), 4)
+		require.True(t, strings.HasPrefix(records[2], "6"))
+		require.True(t, strings.HasPrefix(records[3], "7"))
+		readErr := errors.New("read failed")
+		iter := NewIterator(&splitErrReader{
+			prefix: []byte(strings.Join(records[:3], "\n") + "\n"),
+			rest:   []byte(strings.Join(records[3:], "\n") + "\n"),
+			err:    readErr,
+		})
+
+		bh, ed, err := iter.NextIATEntry()
+		require.ErrorIs(t, err, readErr)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
+	t.Run("missing mandatory addenda", func(t *testing.T) {
+		// The first of two entries lacks its Addenda10.
+		path := filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach")
+		data := changedRecords(t, path, func(records []string) []string {
+			n := slices.IndexFunc(records, func(record string) bool { return strings.HasPrefix(record, "710") })
+			require.NotEqual(t, -1, n)
+			return slices.Delete(records, n, n+1)
+		})
+		_, err := NewReader(bytes.NewReader(data)).Read()
+		require.ErrorContains(t, err, "Addenda10")
+
+		bh, ed, err := NewIterator(bytes.NewReader(data)).NextIATEntry()
+		require.ErrorIs(t, err, ErrFieldInclusion)
+		require.ErrorContains(t, err, "Addenda10")
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+
+		// Without validation the entry is returned as it is.
+		iter := NewIterator(bytes.NewReader(data))
+		iter.SetValidation(&ValidateOpts{SkipAll: true})
+		_, ed, err = iter.NextIATEntry()
+		require.NoError(t, err)
+		require.Nil(t, ed.Addenda10)
+		require.NotNil(t, ed.Addenda11)
+	})
+
+	t.Run("input ends within the addenda", func(t *testing.T) {
+		path := filepath.Join("test", "testdata", "iat-debit.ach")
+		data := changedRecords(t, path, func(records []string) []string {
+			// File header, batch header, entry, Addenda10 and Addenda11.
+			require.True(t, strings.HasPrefix(records[4], "711"))
+			return records[:5]
+		})
+
+		_, _, err := NewIterator(bytes.NewReader(data)).NextIATEntry()
+		require.ErrorIs(t, err, ErrFieldInclusion)
+		require.ErrorContains(t, err, "Addenda12")
+	})
+
+	t.Run("batch control does not match", func(t *testing.T) {
+		path := filepath.Join("test", "testdata", "iat-debit.ach")
+		changes := map[string]func(control string) string{
+			"entry hash":  func(control string) string { return control[:10] + "0000000001" + control[20:] },
+			"total debit": func(control string) string { return control[:20] + "000000000001" + control[32:] },
+		}
+		for name, change := range changes {
+			t.Run(name, func(t *testing.T) {
+				data := changedRecords(t, path, func(records []string) []string {
+					require.True(t, strings.HasPrefix(records[12], "822"))
+					records[12] = change(records[12])
+					return records
+				})
+				_, err := NewReader(bytes.NewReader(data)).Read()
+				require.Error(t, err)
+
+				bh, ed, err := NewIterator(bytes.NewReader(data)).NextIATEntry()
+				var batchErr *BatchError
+				require.ErrorAs(t, err, &batchErr)
+				require.ErrorContains(t, err, "out-of-balance with batch control")
+				require.Nil(t, bh)
+				require.Nil(t, ed)
+
+				// BypassBatchValidation skips the check, as it does for Reader.Read.
+				opts := &ValidateOpts{BypassBatchValidation: true}
+				iter := NewIterator(bytes.NewReader(data))
+				iter.SetValidation(opts)
+				ensureFileEqualsIATIterator(t, openFile(t, path, opts), iter)
+			})
+		}
+	})
+
+	t.Run("invalid batch of the other kind", func(t *testing.T) {
+		// Each method skips the other kind of batch but still checks it, as Reader.Read does.
+		path := filepath.Join("test", "testdata", "20110805A.ach")
+		badEntryHash := func(control string) string { return control[:10] + "0000000001" + control[20:] }
+
+		data := changedRecords(t, path, func(records []string) []string {
+			n := slices.IndexFunc(records, func(record string) bool { return strings.HasPrefix(record, "8") })
+			records[n] = badEntryHash(records[n]) // the first batch, which is not IAT
+			return records
+		})
+		var batchErr *BatchError
+		_, _, err := NewIterator(bytes.NewReader(data)).NextIATEntry()
+		require.ErrorAs(t, err, &batchErr)
+		require.ErrorContains(t, err, "(PPD) EntryHash")
+
+		data = changedRecords(t, path, func(records []string) []string {
+			n := slices.IndexFunc(records, func(record string) bool {
+				return strings.HasPrefix(record, "5") && record[50:53] == IAT
+			})
+			n += slices.IndexFunc(records[n:], func(record string) bool { return strings.HasPrefix(record, "8") })
+			records[n] = badEntryHash(records[n]) // the first IAT batch
+			return records
+		})
+		iter := NewIterator(bytes.NewReader(data))
+		for {
+			bh, _, err := iter.NextEntry()
+			if err != nil {
+				require.ErrorAs(t, err, &batchErr)
+				require.ErrorContains(t, err, "(IAT) EntryHash")
+				break
+			}
+			require.NotNil(t, bh, "NextEntry ended without an error")
+		}
+	})
+
+	t.Run("invalid IAT control is not returned on a later call", func(t *testing.T) {
+		// A control record that fails its own Validate is rejected before Reader
+		// clears IATCurrentBatch. Continuing must not yield the withheld last entry.
+		path := filepath.Join("test", "testdata", "iat-debit.ach")
+		data := changedRecords(t, path, func(records []string) []string {
+			require.True(t, strings.HasPrefix(records[12], "822"))
+			records[12] = "8999" + records[12][4:]
+			return records
+		})
+		iter := NewIterator(bytes.NewReader(data))
+
+		bh, ed, err := iter.NextIATEntry()
+		require.Error(t, err)
+		require.ErrorContains(t, err, "ServiceClassCode")
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+
+		bh, ed, err = iter.NextIATEntry()
+		require.NoError(t, err)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+	})
+
+	t.Run("invalid later entry is not mixed into an earlier entry", func(t *testing.T) {
+		// After a valid entry, a second entry that fails Validate must not be
+		// applied as addenda onto the first entry on a later call.
+		path := filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach")
+		data := changedRecords(t, path, func(records []string) []string {
+			require.True(t, strings.HasPrefix(records[13], "622"))
+			records[13] = "690" + records[13][3:]
+			return records
+		})
+		iter := NewIterator(bytes.NewReader(data))
+
+		bh, ed, err := iter.NextIATEntry()
+		require.NoError(t, err)
+		require.NotNil(t, bh)
+		require.NotNil(t, ed)
+		require.Equal(t, CheckingDebit, ed.TransactionCode)
+		require.Equal(t, "BEK Solutions", strings.TrimSpace(ed.Addenda11.OriginatorName))
+		first := ed
+
+		bh, ed, err = iter.NextIATEntry()
+		require.Error(t, err)
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+
+		bh, ed, err = iter.NextIATEntry()
+		require.Error(t, err)
+		require.ErrorContains(t, err, "addenda outside of entry")
+		require.Nil(t, bh)
+		require.Nil(t, ed)
+		require.Equal(t, "BEK Enterprises", strings.TrimSpace(first.Addenda10.Name))
+		require.Equal(t, "BEK Solutions", strings.TrimSpace(first.Addenda11.OriginatorName))
+	})
+}
+
+// changedRecords returns the records of the file at path after change, one per line.
+func changedRecords(t *testing.T, path string, change func(records []string) []string) []byte {
+	t.Helper()
+
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	records := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+	return []byte(strings.Join(change(records), "\n") + "\n")
+}
+
+// dataErrReader returns its data and err from the same Read call, as an io.Reader may.
+type dataErrReader struct {
+	data []byte
+	err  error
+}
+
+func (r *dataErrReader) Read(p []byte) (int, error) {
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	return n, r.err
+}
+
+// splitErrReader returns prefix with no error, then rest with err.
+type splitErrReader struct {
+	prefix []byte
+	rest   []byte
+	err    error
+}
+
+func (r *splitErrReader) Read(p []byte) (int, error) {
+	if len(r.prefix) > 0 {
+		n := copy(p, r.prefix)
+		r.prefix = r.prefix[n:]
+		return n, nil
+	}
+	n := copy(p, r.rest)
+	r.rest = r.rest[n:]
+	return n, r.err
 }

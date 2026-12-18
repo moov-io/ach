@@ -115,7 +115,7 @@ func (i *Iterator) SetValidation(opts *ValidateOpts) {
 }
 
 // SetMaxLines limits the number of lines the iterator will process to prevent excessive memory usage or processing time.
-// If the limit is exceeded, NextEntry returns an error.
+// If the limit is exceeded, NextEntry and NextIATEntry return an error.
 // Set to 0 for no limit (default).
 func (i *Iterator) SetMaxLines(max int) {
 	if i.reader != nil {
@@ -124,7 +124,7 @@ func (i *Iterator) SetMaxLines(max int) {
 }
 
 // GetHeader returns the FileHeader record from the ACH file.
-// Returns nil if NextEntry has not been called yet or if the file has no header.
+// Returns nil if NextEntry or NextIATEntry has not been called yet or if the file has no header.
 func (i *Iterator) GetHeader() *FileHeader {
 	if i.reader != nil {
 		return &i.reader.File.Header
@@ -144,115 +144,195 @@ func (i *Iterator) GetControl() *FileControl {
 // NextEntry advances the iterator and returns the next EntryDetail record along with its associated BatchHeader.
 // Returns (nil, nil, nil) when there are no more entries.
 // Returns an error if the file is malformed or if the max lines limit is exceeded.
-// IAT entries are not currently supported.
+// The batch controls of the batches that NextEntry reads entries from are not parsed or checked.
+// IAT batches are skipped: use NextIATEntry to read them. A skipped batch is still validated
+// as Reader.Read validates it, so an invalid one returns an error.
 func (i *Iterator) NextEntry() (*BatchHeader, *EntryDetail, error) {
-start:
-	// Read the file one line at a time
-	line := i.cachedLine
-	if line != "" {
-		i.cachedLine = "" // clear cache
-	} else {
-		// Consume lines until we reach a non-empty line
-		for i.scanner.Scan() {
-			line = i.scanner.Text()
-			i.reader.lineNum++
-			if i.reader.maxLines > 0 && i.reader.lineNum > i.reader.maxLines {
-				return nil, nil, fmt.Errorf("line %d: %w", i.reader.lineNum, ErrFileTooLong)
-			}
-			if allSpaces(line) {
-				continue
-			}
-			if line != "" {
-				break
-			}
+	for {
+		more, err := i.readNextRecord()
+		if err != nil || !more {
+			return nil, nil, err
 		}
-		if err := i.scanner.Err(); err != nil {
-			return nil, nil, fmt.Errorf("scanning line %d failed: %w", i.reader.lineNum+1, err)
+		batch := i.reader.currentBatch
+		if batch == nil {
+			continue
 		}
-		// If we've exhausted all lines in the reader then quit
-		if line == "" || allSpaces(line) {
-			return nil, nil, nil
-		}
-	}
-
-	if err := i.reader.readLine(line); err != nil {
-		if base.Match(err, ErrFileEntryOutsideBatch) {
-			// Fake a Batch so we can parse entries
-			bh := NewBatchHeader()
-			bh.StandardEntryClassCode = PPD
-			i.reader.currentBatch, err = NewBatch(bh)
-			if err != nil {
-				return nil, nil, fmt.Errorf("faking batch for line %d failed: %w", i.reader.lineNum, err)
-			}
-			if i.reader.currentBatch == nil {
-				return nil, nil, fmt.Errorf("failed to create %s batch: %v", bh.StandardEntryClassCode, err)
-			}
-			if err := i.reader.readLine(line); err != nil {
-				return nil, nil, fmt.Errorf("reading line %d with fake BatchHeader failed: %w", i.reader.lineNum, err)
-			}
-		} else {
-			return nil, nil, fmt.Errorf("reading line %d failed: %w", i.reader.lineNum, err)
-		}
-	}
-
-	if i.reader.currentBatch != nil {
-		bh := i.reader.currentBatch.GetHeader()
-		entries := i.reader.currentBatch.GetEntries()
-		if len(entries) > 0 {
-			// Find the next entry to return and consume the file until we run out of
-			// addenda records or encounter a batch control/header record.
-			returnableEntry := entries[len(entries)-1]
-
-			// Read lines so long as we encounter an addenda or batch control record
-			for {
-				if i.scanner.Scan() {
-					foundLine := i.scanner.Text()
-					i.reader.lineNum++
-					if i.reader.maxLines > 0 && i.reader.lineNum > i.reader.maxLines {
-						return nil, nil, fmt.Errorf("line %d: %w", i.reader.lineNum, ErrFileTooLong)
-					}
-					if foundLine == "" || allSpaces(foundLine) {
-						continue
-					}
-					switch {
-					case strings.HasPrefix(foundLine, entryDetailPos):
-						i.cachedLine = foundLine
-						return bh, returnableEntry, nil
-
-					case strings.HasPrefix(foundLine, entryAddendaPos):
-						// Pad or trim to RecordLength the same way Reader.Read does.
-						if err := i.reader.readLine(foundLine); err != nil {
-							return nil, nil, fmt.Errorf("reading addenda on line %d failed: %w", i.reader.lineNum, err)
-						}
-
-						// Keep reading so this entry includes every addenda record.
-
-					case strings.HasPrefix(foundLine, batchControlPos):
-						// Do nothing with the Batch Control record
-						i.reader.currentBatch = nil
-						return bh, returnableEntry, nil
-
-					default:
-						i.cachedLine = foundLine
-						i.reader.currentBatch = nil
-						return bh, returnableEntry, nil
-					}
-				} else {
-					if err := i.scanner.Err(); err != nil {
-						return nil, nil, fmt.Errorf("scanning line %d failed: %w", i.reader.lineNum+1, err)
-					}
-					break // quit processing if we can't read another line
-				}
-			}
-
-			return bh, returnableEntry, nil
-		} else {
+		entries := batch.GetEntries()
+		if len(entries) == 0 {
 			// We processed the BatchHeader, but need to find an Entry Detail record
-			goto start
+			continue
+		}
+		bh, ed := batch.GetHeader(), entries[len(entries)-1]
+		endBatch := func(control string) error {
+			// Do nothing with the Batch Control record
+			i.reader.currentBatch = nil
+			return nil
+		}
+		if err := i.readAddenda(endBatch); err != nil {
+			return nil, nil, err
+		}
+		return bh, ed, nil
+	}
+}
+
+// NextIATEntry advances the iterator and returns the next IATEntryDetail record, with its addenda,
+// along with its associated IATBatchHeader.
+// Returns (nil, nil, nil) when there are no more IAT entries.
+// Returns an error if the file is malformed or if the max lines limit is exceeded. Unless
+// SetValidation turns batch validation off, that includes an entry without one of its mandatory
+// addenda (10 to 16) and a batch control that doesn't match its batch. A batch control error is
+// returned in place of the batch's last entry. Entries already returned from that batch belong
+// to a batch that failed validation.
+// After an error, the rest of the current IAT batch is dropped: remaining records are
+// skipped or return errors, and are never attached to an entry already returned.
+// Batches that are not IAT are skipped: use NextEntry to read them. A skipped batch is still
+// validated as Reader.Read validates it, so an invalid one returns an error. Both methods read
+// from the same input, so a file with both kinds of batches needs one Iterator for each.
+func (i *Iterator) NextIATEntry() (*IATBatchHeader, *IATEntryDetail, error) {
+	for {
+		more, err := i.readNextRecord()
+		if err != nil || !more {
+			if err != nil {
+				i.reader.IATCurrentBatch = IATBatch{}
+			}
+			return nil, nil, err
+		}
+		batch := &i.reader.IATCurrentBatch
+		if batch.GetHeader() == nil {
+			continue
+		}
+		entries := batch.GetEntries()
+		if len(entries) == 0 {
+			continue
+		}
+		bh, ed := batch.GetHeader(), entries[len(entries)-1]
+		if err := i.readAddenda(i.endIATBatch); err != nil {
+			i.reader.IATCurrentBatch = IATBatch{}
+			return nil, nil, err
+		}
+		if err := i.checkIATAddenda(ed); err != nil {
+			i.reader.IATCurrentBatch = IATBatch{}
+			return nil, nil, err
+		}
+		return bh, ed, nil
+	}
+}
+
+// endIATBatch ends the current IAT batch. Given its batch control, it validates the batch as Reader.Read does.
+func (i *Iterator) endIATBatch(control string) error {
+	if control == "" {
+		i.reader.IATCurrentBatch = IATBatch{}
+		return nil
+	}
+	// readLine parses the batch control, validates the batch and clears it.
+	if err := i.reader.readLine(control); err != nil {
+		// parseBatchControl can fail before Reader clears IATCurrentBatch.
+		// Drop the batch so a later NextIATEntry cannot return the withheld last entry.
+		i.reader.IATCurrentBatch = IATBatch{}
+		return fmt.Errorf("reading line %d failed: %w", i.reader.lineNum, err)
+	}
+	return nil
+}
+
+// checkIATAddenda returns an error if ed lacks one of the addenda records that IAT entries must have.
+// Reader.Read makes this check when it validates the batch, at its batch control.
+func (i *Iterator) checkIATAddenda(ed *IATEntryDetail) error {
+	if opts := i.reader.File.validateOpts; opts != nil && (opts.SkipAll || opts.BypassBatchValidation) {
+		return nil
+	}
+	if err := i.reader.IATCurrentBatch.addendaFieldInclusion(ed); err != nil {
+		return fmt.Errorf("reading IAT entry on line %d failed: %w", ed.LineNumber, err)
+	}
+	return nil
+}
+
+// nextLine returns the cached line if there is one, otherwise the next line that isn't blank.
+// It returns "" at the end of the input.
+func (i *Iterator) nextLine() (string, error) {
+	if line := i.cachedLine; line != "" {
+		i.cachedLine = "" // clear cache
+		return line, nil
+	}
+	for i.scanner.Scan() {
+		line := i.scanner.Text()
+		i.reader.lineNum++
+		if i.reader.maxLines > 0 && i.reader.lineNum > i.reader.maxLines {
+			return "", fmt.Errorf("line %d: %w", i.reader.lineNum, ErrFileTooLong)
+		}
+		if line != "" && !allSpaces(line) {
+			// The scanner can return records that it read along with a read error.
+			// Stop at the error before parsing the record, including addenda.
+			if err := i.scanner.Err(); err != nil {
+				return "", fmt.Errorf("scanning line %d failed: %w", i.reader.lineNum, err)
+			}
+			return line, nil
 		}
 	}
+	if err := i.scanner.Err(); err != nil {
+		return "", fmt.Errorf("scanning line %d failed: %w", i.reader.lineNum+1, err)
+	}
+	return "", nil
+}
 
-	goto start
+// readNextRecord parses the next record into the reader's current batch.
+// It returns false at the end of the input.
+func (i *Iterator) readNextRecord() (bool, error) {
+	line, err := i.nextLine()
+	if err != nil || line == "" {
+		return false, err
+	}
+	if err := i.reader.readLine(line); err != nil {
+		if !base.Match(err, ErrFileEntryOutsideBatch) {
+			return false, fmt.Errorf("reading line %d failed: %w", i.reader.lineNum, err)
+		}
+		// Fake a Batch so we can parse entries
+		bh := NewBatchHeader()
+		bh.StandardEntryClassCode = PPD
+		i.reader.currentBatch, err = NewBatch(bh)
+		if err != nil {
+			return false, fmt.Errorf("faking batch for line %d failed: %w", i.reader.lineNum, err)
+		}
+		if i.reader.currentBatch == nil {
+			return false, fmt.Errorf("failed to create %s batch: %v", bh.StandardEntryClassCode, err)
+		}
+		if err := i.reader.readLine(line); err != nil {
+			return false, fmt.Errorf("reading line %d with fake BatchHeader failed: %w", i.reader.lineNum, err)
+		}
+	}
+	return true, nil
+}
+
+// readAddenda reads the addenda records that follow an entry, so the entry includes every one.
+// It stops before the next entry or any other record. When the entry's batch has ended, it calls endBatch
+// with the batch control record, or with "" if another record follows instead.
+func (i *Iterator) readAddenda(endBatch func(control string) error) error {
+	for {
+		line, err := i.nextLine()
+		if err != nil {
+			return err
+		}
+		switch {
+		case line == "":
+			return nil // end of input
+
+		case strings.HasPrefix(line, entryDetailPos):
+			i.cachedLine = line
+			return nil
+
+		case strings.HasPrefix(line, entryAddendaPos):
+			// Pad or trim to RecordLength the same way Reader.Read does.
+			if err := i.reader.readLine(line); err != nil {
+				return fmt.Errorf("reading addenda on line %d failed: %w", i.reader.lineNum, err)
+			}
+
+		case strings.HasPrefix(line, batchControlPos):
+			return endBatch(line)
+
+		default:
+			i.cachedLine = line
+			return endBatch("")
+		}
+	}
 }
 
 func allSpaces(input string) bool {
