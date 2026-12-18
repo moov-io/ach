@@ -973,6 +973,12 @@ func (ed *EntryDetail) withTraceNumber(traceNumber string) *EntryDetail {
 func (iatEd *IATEntryDetail) withTraceNumber(traceNumber string) *IATEntryDetail {
 	out := cloneSegmentIATEntryDetail(iatEd)
 	out.TraceNumber = traceNumber
+	if out.Addenda98 != nil {
+		out.Addenda98.TraceNumber = traceNumber
+	}
+	if out.Addenda99 != nil {
+		out.Addenda99.TraceNumber = traceNumber
+	}
 	return out
 }
 

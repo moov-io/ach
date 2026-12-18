@@ -526,3 +526,30 @@ func TestIATEntryDetailAmountOverflow(t *testing.T) {
 	ed.Amount = 12345678901
 	require.ErrorContains(t, ed.Validate(), "Amount 12345678901 does not match formatted value 2345678901")
 }
+
+func TestIATEntryDetail__SetTraceNumberAddenda(t *testing.T) {
+	cases := []struct {
+		name   string
+		modify func(entry *IATEntryDetail)
+		addTN  func(entry *IATEntryDetail) string
+	}{
+		{
+			name:   "Addenda98",
+			modify: func(entry *IATEntryDetail) { entry.Addenda98 = mockIATAddenda98() },
+			addTN:  func(entry *IATEntryDetail) string { return entry.Addenda98.TraceNumber },
+		},
+		{
+			name:   "Addenda99",
+			modify: func(entry *IATEntryDetail) { entry.Addenda99 = mockIATAddenda99() },
+			addTN:  func(entry *IATEntryDetail) string { return entry.Addenda99.TraceNumber },
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := mockIATEntryDetail()
+			tc.modify(entry)
+			entry.SetTraceNumber("23138010", 5)
+			require.Equal(t, "231380100000005", tc.addTN(entry))
+		})
+	}
+}
