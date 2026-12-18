@@ -2484,3 +2484,48 @@ func TestIATBatch__IsCategoryMixes(t *testing.T) {
 		})
 	}
 }
+
+func TestIATBatch__AddendaTraceNumber(t *testing.T) {
+	cases := []struct {
+		name   string
+		header *IATBatchHeader
+		modify func(entry *IATEntryDetail)
+		addTN  func(entry *IATEntryDetail) string
+	}{
+		{
+			name:   "return",
+			header: mockIATReturnBatchHeaderFF(),
+			modify: func(entry *IATEntryDetail) {
+				entry.Category = CategoryReturn
+				entry.Addenda99 = mockIATAddenda99()
+			},
+			addTN: func(entry *IATEntryDetail) string { return entry.Addenda99.TraceNumber },
+		},
+		{
+			name:   "noc",
+			header: mockIATNOCBatchHeaderFF(),
+			modify: func(entry *IATEntryDetail) {
+				entry.TransactionCode = CheckingReturnNOCCredit
+				entry.AddendaRecords = 2
+				entry.Category = CategoryNOC
+				entry.Addenda98 = mockIATAddenda98()
+				entry.Addenda98.TraceNumber = entry.TraceNumber
+			},
+			addTN: func(entry *IATEntryDetail) string { return entry.Addenda98.TraceNumber },
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			entry := mockIATEntryDetailWithAddendas()
+			entry.TraceNumber = "231380100000009"
+			tc.modify(entry)
+
+			batch := NewIATBatch(tc.header)
+			batch.AddEntry(entry)
+			require.NoError(t, batch.Create())
+
+			require.Equal(t, "121042880000001", entry.TraceNumber)
+			require.Equal(t, entry.TraceNumber, tc.addTN(entry))
+		})
+	}
+}

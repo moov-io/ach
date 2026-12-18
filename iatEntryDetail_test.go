@@ -526,3 +526,15 @@ func TestIATEntryDetailAmountOverflow(t *testing.T) {
 	ed.Amount = 12345678901
 	require.ErrorContains(t, ed.Validate(), "Amount 12345678901 does not match formatted value 2345678901")
 }
+
+func TestIATEntryDetail__SetTraceNumberAddenda(t *testing.T) {
+	entry := mockIATEntryDetail()
+	entry.Addenda98 = mockIATAddenda98()
+	entry.SetTraceNumber("23138010", 5)
+	require.Equal(t, "231380100000005", entry.Addenda98.TraceNumber)
+
+	entry = mockIATEntryDetail()
+	entry.Addenda99 = mockIATAddenda99()
+	entry.SetTraceNumber("23138010", 6)
+	require.Equal(t, "231380100000006", entry.Addenda99.TraceNumber)
+}

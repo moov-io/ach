@@ -335,7 +335,16 @@ func (iatEd *IATEntryDetail) SetRDFI(rdfi string) *IATEntryDetail {
 
 // SetTraceNumber takes first 8 digits of ODFI and concatenates a sequence number onto the TraceNumber
 func (iatEd *IATEntryDetail) SetTraceNumber(ODFIIdentification string, seq int) {
-	iatEd.TraceNumber = iatEd.stringField(ODFIIdentification, 8) + iatEd.numericField(seq, 7)
+	traceNumber := iatEd.stringField(ODFIIdentification, 8) + iatEd.numericField(seq, 7)
+	iatEd.TraceNumber = traceNumber
+
+	// Populate TraceNumber of addenda records that should match the Entry's trace number
+	if iatEd.Addenda98 != nil {
+		iatEd.Addenda98.TraceNumber = traceNumber
+	}
+	if iatEd.Addenda99 != nil {
+		iatEd.Addenda99.TraceNumber = traceNumber
+	}
 }
 
 // RDFIIdentificationField get the rdfiIdentification with zero padding

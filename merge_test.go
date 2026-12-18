@@ -1712,6 +1712,24 @@ func TestEntryDetail__withTraceNumber(t *testing.T) {
 	require.Equal(t, newEntry(), entry)
 }
 
+func TestIATEntryDetail__withTraceNumber(t *testing.T) {
+	newEntry := func() *IATEntryDetail {
+		return &IATEntryDetail{
+			TraceNumber: "1",
+			Addenda98:   &Addenda98{TraceNumber: "1"},
+			Addenda99:   &Addenda99{TraceNumber: "1"},
+		}
+	}
+	want := newEntry()
+	want.SetTraceNumber("23138010", 7)
+	require.Equal(t, "231380100000007", want.Addenda98.TraceNumber)
+	require.Equal(t, "231380100000007", want.Addenda99.TraceNumber)
+
+	entry := newEntry()
+	require.Equal(t, want, entry.withTraceNumber("231380100000007"))
+	require.Equal(t, newEntry(), entry)
+}
+
 func TestMergeFiles__ReplacingKeepsInputAddenda(t *testing.T) {
 	// Batch.Create writes the sequence of the new trace number in the addenda records
 	ppd := mockPPDEntryDetail()
