@@ -1148,11 +1148,11 @@ func (f *File) ValidateWith(opts *ValidateOpts) error {
 			}
 		}
 		if !opts.AllowUnorderedBatchNumbers {
-			if err := f.isSequenceAscending(); err != nil {
+			if err := f.isSequenceAscendingWith(opts); err != nil {
 				return err
 			}
 		}
-		return f.ValidateTotals()
+		return f.validateTotalsWith(opts)
 	}
 
 	// File contains ADV batches BatchADV
@@ -1170,11 +1170,11 @@ func (f *File) ValidateWith(opts *ValidateOpts) error {
 		}
 	}
 	if !opts.AllowUnorderedBatchNumbers {
-		if err := f.isSequenceAscending(); err != nil {
+		if err := f.isSequenceAscendingWith(opts); err != nil {
 			return err
 		}
 	}
-	return f.ValidateTotals()
+	return f.validateTotalsWith(opts)
 }
 
 func (f *File) validateBatches(opts *ValidateOpts) error {
@@ -1210,8 +1210,12 @@ func (f *File) validateBatches(opts *ValidateOpts) error {
 //
 // The first error encountered is returned.
 func (f *File) ValidateTotals() error {
+	return f.validateTotalsWith(f.validateOpts)
+}
+
+func (f *File) validateTotalsWith(opts *ValidateOpts) error {
 	isADV := f.IsADV()
-	if err := f.isEntryAddendaCount(isADV); err != nil {
+	if err := f.isEntryAddendaCountWith(isADV, opts); err != nil {
 		return err
 	}
 	if err := f.isFileAmount(isADV); err != nil {
@@ -1251,6 +1255,10 @@ func (f *File) isBatchCount(IsADV bool) error {
 // isEntryAddendaCount is prepared by hashing the RDFI's 8-digit Routing Number in each entry.
 // The Entry Hash provides a check against inadvertent alteration of data
 func (f *File) isEntryAddendaCount(IsADV bool) error {
+	return f.isEntryAddendaCountWith(IsADV, f.validateOpts)
+}
+
+func (f *File) isEntryAddendaCountWith(IsADV bool, opts *ValidateOpts) error {
 	// IsADV
 	// true: the file contains ADV batches
 	// false: the file contains other batch types
@@ -1267,7 +1275,7 @@ func (f *File) isEntryAddendaCount(IsADV bool) error {
 			count += iatBatch.GetControl().EntryAddendaCount
 		}
 		if f.Control.EntryAddendaCount != count {
-			if f.validateOpts != nil && f.validateOpts.UnequalAddendaCounts {
+			if opts != nil && opts.UnequalAddendaCounts {
 				return nil
 			}
 			return NewErrFileCalculatedControlEquality("EntryAddendaCount", count, f.Control.EntryAddendaCount)
@@ -1277,7 +1285,7 @@ func (f *File) isEntryAddendaCount(IsADV bool) error {
 			count += batch.GetADVControl().EntryAddendaCount
 		}
 		if f.ADVControl.EntryAddendaCount != count {
-			if f.validateOpts != nil && f.validateOpts.UnequalAddendaCounts {
+			if opts != nil && opts.UnequalAddendaCounts {
 				return nil
 			}
 			return NewErrFileCalculatedControlEquality("EntryAddendaCount", count, f.ADVControl.EntryAddendaCount)
@@ -2050,7 +2058,11 @@ func segmentFileBatchAddADVEntry(creditBatch Batcher, debitBatch Batcher, entry 
 
 // Validates that the batch numbers are ascending
 func (f *File) isSequenceAscending() error {
-	if f.validateOpts != nil && f.validateOpts.CustomTraceNumbers {
+	return f.isSequenceAscendingWith(f.validateOpts)
+}
+
+func (f *File) isSequenceAscendingWith(opts *ValidateOpts) error {
+	if opts != nil && opts.CustomTraceNumbers {
 		return nil
 	}
 
