@@ -57,6 +57,12 @@ func TestMaskName(t *testing.T) {
 		IndividualName: "Jane Smith Jr",
 	}
 	require.Equal(t, "Ja** Sm*** **", Name(ed.IndividualNameField()))
+
+	// Test with multi-byte UTF-8 characters
+	require.Equal(t, "Jö**", Name("Jörg"))
+	require.Equal(t, "Ém***", Name("Émile"))
+	require.Equal(t, "田中**", Name("田中太郎"))
+	require.Equal(t, "Jo** Ál*****", Name("José Álvarez"))
 }
 
 func TestMaskIdentification(t *testing.T) {

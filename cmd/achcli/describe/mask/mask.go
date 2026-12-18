@@ -2,7 +2,6 @@ package mask
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	"github.com/moov-io/ach"
 )
@@ -43,9 +42,10 @@ func Name(s string) string {
 
 	var out []string
 	for i := range words {
-		length := utf8.RuneCountInString(words[i])
+		runes := []rune(words[i])
+		length := len(runes)
 		if length > 3 {
-			out = append(out, words[i][0:2]+strings.Repeat("*", length-2))
+			out = append(out, string(runes[0:2])+strings.Repeat("*", length-2))
 		} else {
 			out = append(out, strings.Repeat("*", length))
 		}
