@@ -859,6 +859,14 @@ func TestFileHeaderSpecialCharacter(t *testing.T) {
 	if err != nil {
 		t.Error("Special character should have been allowed with override set.")
 	}
+
+	// ValidateWith must honor the passed opts rather than stored validateOpts
+	withOpts := mockFileHeader()
+	withOpts.ImmediateOriginName = "Łomża"
+	require.NoError(t, withOpts.ValidateWith(&ValidateOpts{AllowSpecialCharacters: true}))
+
+	withOpts.SetValidation(&ValidateOpts{AllowSpecialCharacters: true})
+	require.ErrorContains(t, withOpts.ValidateWith(&ValidateOpts{}), "ImmediateOriginName")
 }
 
 func TestFileHeader_SkipFileCreationValidation(t *testing.T) {
@@ -868,6 +876,11 @@ func TestFileHeader_SkipFileCreationValidation(t *testing.T) {
 
 	err := record.Validate()
 	require.ErrorContains(t, err, "FileCreationDate ABC unknown format:")
+	require.NoError(t, record.ValidateWith(&ValidateOpts{SkipFileCreationValidation: true}))
+
+	record.SetValidation(&ValidateOpts{SkipFileCreationValidation: true})
+	require.NoError(t, record.Validate())
+	require.ErrorContains(t, record.ValidateWith(&ValidateOpts{}), "FileCreationDate ABC unknown format:")
 
 	// Make FileCreationTime invalid
 	record = mockFileHeader()
@@ -875,4 +888,28 @@ func TestFileHeader_SkipFileCreationValidation(t *testing.T) {
 
 	err = record.Validate()
 	require.ErrorContains(t, err, "FileCreationTime DEF unknown format:")
+	require.NoError(t, record.ValidateWith(&ValidateOpts{SkipFileCreationValidation: true}))
+}
+
+func TestFileHeader_AllowMissingFileHeaderValidateWith(t *testing.T) {
+	header := NewFileHeader()
+	header.ImmediateDestination = ""
+	header.ImmediateOrigin = ""
+	header.FileCreationDate = ""
+
+	require.ErrorContains(t, header.ValidateWith(&ValidateOpts{
+		BypassOriginValidation:      true,
+		BypassDestinationValidation: true,
+	}), "ImmediateDestination")
+	require.NoError(t, header.ValidateWith(&ValidateOpts{
+		AllowMissingFileHeader:      true,
+		BypassOriginValidation:      true,
+		BypassDestinationValidation: true,
+	}))
+
+	header.SetValidation(&ValidateOpts{AllowMissingFileHeader: true})
+	require.ErrorContains(t, header.ValidateWith(&ValidateOpts{
+		BypassOriginValidation:      true,
+		BypassDestinationValidation: true,
+	}), "ImmediateDestination")
 }
