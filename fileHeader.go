@@ -215,7 +215,7 @@ func (fh *FileHeader) ValidateWith(opts *ValidateOpts) error {
 	if opts == nil {
 		opts = &ValidateOpts{}
 	}
-	if err := fh.fieldInclusion(); err != nil {
+	if err := fh.fieldInclusionWith(opts); err != nil {
 		return err
 	}
 	if err := fh.isUpperASCII(fh.FileIDModifier); err != nil {
@@ -251,7 +251,7 @@ func (fh *FileHeader) ValidateWith(opts *ValidateOpts) error {
 			return fieldError("ImmediateDestination", err, fh.ImmediateDestination)
 		}
 	}
-	if fh.validateOpts == nil || !fh.validateOpts.AllowSpecialCharacters {
+	if !opts.AllowSpecialCharacters {
 		if err := fh.isAlphanumeric(fh.ImmediateDestinationName); err != nil {
 			return fieldError("ImmediateDestinationName", err, fh.ImmediateDestinationName)
 		}
@@ -262,7 +262,7 @@ func (fh *FileHeader) ValidateWith(opts *ValidateOpts) error {
 			return fieldError("ReferenceCode", err, fh.ReferenceCode)
 		}
 	}
-	if fh.validateOpts == nil || !fh.validateOpts.SkipFileCreationValidation {
+	if !opts.SkipFileCreationValidation {
 		if fh.FileCreationDate != "" {
 			_, err := datetimeParse(fh.FileCreationDate)
 			when := fh.FileCreationDateField()
@@ -292,7 +292,12 @@ func (fh *FileHeader) ValidateWith(opts *ValidateOpts) error {
 // fieldInclusion validate mandatory fields are not default values. If fields are
 // invalid the ACH transfer will be returned.
 func (fh *FileHeader) fieldInclusion() error {
-	if fh.validateOpts != nil && fh.validateOpts.AllowMissingFileHeader {
+	return fh.fieldInclusionWith(fh.validateOpts)
+}
+
+// fieldInclusionWith validates mandatory fields against the provided ValidateOpts.
+func (fh *FileHeader) fieldInclusionWith(opts *ValidateOpts) error {
+	if opts != nil && opts.AllowMissingFileHeader {
 		return nil
 	}
 
