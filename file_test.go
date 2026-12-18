@@ -3940,3 +3940,59 @@ func TestFile__JSONIATBatchEntries(t *testing.T) {
 		})
 	}
 }
+
+func TestFile__ValidateWithOverrides(t *testing.T) {
+	t.Run("UnequalAddendaCounts", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Control.EntryAddendaCount = 99
+
+		// Without SetValidation, ValidateWith(opts) must honor UnequalAddendaCounts.
+		require.ErrorContains(t, file.ValidateWith(&ValidateOpts{}), "EntryAddendaCount")
+		require.NoError(t, file.ValidateWith(&ValidateOpts{UnequalAddendaCounts: true}))
+
+		// When SetValidation enables UnequalAddendaCounts, ValidateWith(&ValidateOpts{}) must override it.
+		file.SetValidation(&ValidateOpts{UnequalAddendaCounts: true})
+		require.NoError(t, file.Validate())
+		require.ErrorContains(t, file.ValidateWith(&ValidateOpts{}), "EntryAddendaCount")
+	})
+
+	t.Run("UnequalAddendaCounts ADV", func(t *testing.T) {
+		batch := NewBatchADV(mockBatchADVHeader())
+		batch.AddADVEntry(mockADVEntryDetail())
+		require.NoError(t, batch.Create())
+
+		file := NewFile().SetHeader(mockFileHeader())
+		file.AddBatch(batch)
+		require.NoError(t, file.Create())
+		file.ADVControl.EntryAddendaCount = 99
+
+		require.ErrorContains(t, file.ValidateWith(&ValidateOpts{}), "EntryAddendaCount")
+		require.NoError(t, file.ValidateWith(&ValidateOpts{UnequalAddendaCounts: true}))
+
+		file.SetValidation(&ValidateOpts{UnequalAddendaCounts: true})
+		require.NoError(t, file.Validate())
+		require.ErrorContains(t, file.ValidateWith(&ValidateOpts{}), "EntryAddendaCount")
+	})
+
+	t.Run("CustomTraceNumbers", func(t *testing.T) {
+		file := mockFilePPD(t)
+		second := mockBatchPPD(t)
+		file.AddBatch(second)
+		require.NoError(t, file.Create())
+
+		// Make batch numbers descending (2, 1) while keeping each batch header/control consistent.
+		file.Batches[0].GetHeader().BatchNumber = 2
+		file.Batches[0].GetControl().BatchNumber = 2
+		file.Batches[1].GetHeader().BatchNumber = 1
+		file.Batches[1].GetControl().BatchNumber = 1
+
+		// Without SetValidation, ValidateWith(opts) must honor CustomTraceNumbers.
+		require.ErrorContains(t, file.ValidateWith(&ValidateOpts{}), "Batch numbers must be in ascending order")
+		require.NoError(t, file.ValidateWith(&ValidateOpts{CustomTraceNumbers: true}))
+
+		// When SetValidation enables CustomTraceNumbers, ValidateWith(&ValidateOpts{}) must override it.
+		file.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
+		require.NoError(t, file.Validate())
+		require.ErrorContains(t, file.ValidateWith(&ValidateOpts{}), "Batch numbers must be in ascending order")
+	})
+}
