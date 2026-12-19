@@ -108,6 +108,21 @@ func TestReverseCLI(t *testing.T) {
 		require.Equal(t, 100000000, file.Control.TotalCreditEntryDollarAmountInFile)
 	})
 
+	// CIE entries are credits, and a reversal turns them into debits (Nacha R35 allows this)
+	t.Run("CIE", func(t *testing.T) {
+		cie := filepath.Join("..", "..", "test", "ach-cie-read", "cie-credit.ach")
+		out, stderr, code := run(t, nil, "-reverse=261215", cie)
+		require.Equal(t, 0, code, stderr)
+		require.Empty(t, stderr)
+		file, err := ach.NewReader(strings.NewReader(out)).Read()
+		require.NoError(t, err)
+		require.NoError(t, file.Validate())
+		require.Equal(t, ach.DebitsOnly, file.Batches[0].GetHeader().ServiceClassCode)
+		require.Equal(t, ach.CheckingDebit, file.Batches[0].GetEntries()[0].TransactionCode)
+		require.Equal(t, 100000000, file.Control.TotalDebitEntryDollarAmountInFile)
+		require.Equal(t, 0, file.Control.TotalCreditEntryDollarAmountInFile)
+	})
+
 	// The file control says $2,000.01 of debits, the entries add up to $2,000.00
 	unbalanced := filepath.Join(t.TempDir(), "unbalanced.ach")
 	tampered := bytes.Replace(input,

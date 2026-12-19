@@ -452,3 +452,68 @@ func testBatchCIEMixedDebitsAndCreditsServiceClassCode(t testing.TB) {
 func TestBatchCIEMixedDebitsAndCreditsServiceClassCode(t *testing.T) {
 	testBatchCIEMixedDebitsAndCreditsServiceClassCode(t)
 }
+
+// TestBatchCIE__Reversal checks that a CIE batch can carry the debits of a
+// reversal, and that a forward CIE batch still allows only credits. Nacha's R35
+// says debits are not permitted for CIE "with the exception of Reversals".
+func TestBatchCIE__Reversal(t *testing.T) {
+	batchWith := func(t *testing.T, description string, serviceClassCode int, codes ...int) *BatchCIE {
+		t.Helper()
+		bh := mockBatchCIEHeader()
+		bh.CompanyEntryDescription = description
+		bh.ServiceClassCode = serviceClassCode
+		batch := NewBatchCIE(bh)
+		for i, code := range codes {
+			entry := mockCIEEntryDetail()
+			entry.TransactionCode = code
+			entry.SetTraceNumber(bh.ODFIIdentification, i+1)
+			batch.AddEntry(entry)
+		}
+		return batch
+	}
+
+	t.Run("reversal batches allow debits", func(t *testing.T) {
+		for _, scc := range []int{DebitsOnly, MixedDebitsAndCredits} {
+			batch := batchWith(t, "REVERSAL", scc, CheckingDebit, SavingsDebit)
+			require.NoError(t, batch.Create(), scc)
+			require.Empty(t, batch.InvalidEntries(), scc)
+		}
+	})
+
+	t.Run("forward batches still refuse a debit header", func(t *testing.T) {
+		batch := batchWith(t, "ACH CIE", DebitsOnly, CheckingDebit)
+		err := batch.Create()
+		require.ErrorIs(t, err, ErrBatchServiceClassCode)
+	})
+
+	t.Run("reversal batches refuse a credit header", func(t *testing.T) {
+		batch := batchWith(t, "REVERSAL", CreditsOnly, CheckingDebit)
+		err := batch.Create()
+		require.ErrorContains(t, err, "service class code 220 does not support transaction code 27")
+	})
+
+	// Each case has one credit and one debit, so the entry that is refused
+	// shows which rule was applied.
+	refused := func(t *testing.T, batch *BatchCIE) []int {
+		t.Helper()
+		var codes []int
+		for _, invalid := range batch.InvalidEntries() {
+			if base.Match(invalid.Error, ErrBatchDebitOnly) {
+				codes = append(codes, invalid.Entry.TransactionCode)
+			}
+		}
+		return codes
+	}
+
+	t.Run("forward batches refuse the debit", func(t *testing.T) {
+		batch := batchWith(t, "ACH CIE", MixedDebitsAndCredits, CheckingCredit, CheckingDebit)
+		require.ErrorIs(t, batch.Create(), ErrBatchDebitOnly)
+		require.Equal(t, []int{CheckingDebit}, refused(t, batch))
+	})
+
+	t.Run("reversal batches refuse the credit", func(t *testing.T) {
+		batch := batchWith(t, "REVERSAL", MixedDebitsAndCredits, CheckingCredit, CheckingDebit)
+		require.ErrorIs(t, batch.Create(), ErrBatchDebitOnly)
+		require.Equal(t, []int{CheckingCredit}, refused(t, batch))
+	})
+}

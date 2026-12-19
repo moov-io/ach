@@ -18,6 +18,7 @@
 package ach
 
 import (
+	"bytes"
 	"path/filepath"
 	"testing"
 	"time"
@@ -219,6 +220,54 @@ func TestReversal_DebitOnlySECTypes(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+// CIE entries are credits, and Nacha allows a CIE debit only as a reversal (R35).
+// The expected values come from test/ach-cie-read/cie-credit.ach: one $1,000,000.00
+// checking credit (22) to RDFI 23138010 in a credits only (220) batch.
+func TestReversal_CIE(t *testing.T) {
+	file, err := ReadFile(filepath.Join("test", "ach-cie-read", "cie-credit.ach"))
+	require.NoError(t, err)
+	require.NoError(t, file.Validate())
+
+	require.NoError(t, file.Reversal(time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)))
+	require.NoError(t, file.Validate())
+
+	// Write the reversal and read it back, so the checks below are about the
+	// file that would be sent.
+	var buf bytes.Buffer
+	require.NoError(t, NewWriter(&buf).Write(file))
+	reversed, err := NewReader(&buf).Read()
+	require.NoError(t, err)
+	require.NoError(t, reversed.Validate())
+
+	require.Len(t, reversed.Batches, 1)
+	batch := reversed.Batches[0]
+	require.IsType(t, &BatchCIE{}, batch)
+
+	bh := batch.GetHeader()
+	require.Equal(t, "REVERSAL", bh.CompanyEntryDescription)
+	require.Equal(t, "261221", bh.EffectiveEntryDate)
+	require.Equal(t, DebitsOnly, bh.ServiceClassCode)
+
+	entries := batch.GetEntries()
+	require.Len(t, entries, 1)
+	require.Equal(t, CheckingDebit, entries[0].TransactionCode)
+	require.Equal(t, 100000000, entries[0].Amount)
+	require.Equal(t, "121042880000001", entries[0].TraceNumber)
+
+	bc := batch.GetControl()
+	require.Equal(t, DebitsOnly, bc.ServiceClassCode)
+	require.Equal(t, 2, bc.EntryAddendaCount)
+	require.Equal(t, 23138010, bc.EntryHash)
+	require.Equal(t, 100000000, bc.TotalDebitEntryDollarAmount)
+	require.Equal(t, 0, bc.TotalCreditEntryDollarAmount)
+
+	require.Equal(t, 1, reversed.Control.BatchCount)
+	require.Equal(t, 2, reversed.Control.EntryAddendaCount)
+	require.Equal(t, 23138010, reversed.Control.EntryHash)
+	require.Equal(t, 100000000, reversed.Control.TotalDebitEntryDollarAmountInFile)
+	require.Equal(t, 0, reversed.Control.TotalCreditEntryDollarAmountInFile)
 }
 
 func TestReversal_LeftoverDebit(t *testing.T) {
