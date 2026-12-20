@@ -26,16 +26,25 @@ func dumpFiles(paths []string, validateOpts *ach.ValidateOpts) error {
 	}
 
 	if *flagMerge {
-		merged, err := ach.MergeFiles(files)
+		valid := make([]*ach.File, 0, len(files))
+		for _, f := range files {
+			if f != nil {
+				valid = append(valid, f)
+			}
+		}
+		merged, err := ach.MergeFiles(valid)
 		if err != nil {
 			fmt.Printf("ERROR: merging files: %v\n", err)
 		}
-		fmt.Printf("Describing %d file(s) merged into %d file(s)\n", len(paths), len(merged))
+		fmt.Printf("Describing %d file(s) merged into %d file(s)\n", len(valid), len(merged))
 		files = merged
 	}
 
 	if *flagFlatten {
 		for i := range files {
+			if files[i] == nil {
+				continue
+			}
 			file, err := files[i].FlattenBatches()
 			if err != nil {
 				fmt.Printf("ERROR: problem flattening file: %v\n", err)
