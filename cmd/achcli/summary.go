@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/moov-io/ach"
+	"golang.org/x/net/html/charset"
 )
 
 // summaryRequested reports whether -summary is enabled in args, read without the flag package.
@@ -37,14 +38,53 @@ func summaryRequested(args []string) bool {
 // checkControlDigits rejects a file control record whose counts or totals are not digits.
 // The reader parses such fields as 0, which can match a computed total of 0.
 func checkControlDigits(input []byte, file *ach.File) error {
-	record := file.Control.String()[:55]
+	line, end := file.Control.LineNumber, 55
 	if file.ADVControl != (ach.ADVFileControl{}) {
-		record = file.ADVControl.String()[:71]
+		line, end = file.ADVControl.LineNumber, 71
 	}
-	if !bytes.Contains(input, []byte(record)) {
+	record, err := readerRecord(input, line)
+	if err != nil {
+		return err
+	}
+	if len(record) < end {
 		return errors.New("FileControl counts and totals must be digits")
 	}
+	for _, r := range record[1:end] {
+		if r < '0' || r > '9' {
+			return errors.New("FileControl counts and totals must be digits")
+		}
+	}
 	return nil
+}
+
+// readerRecord returns record n (from 1) as ach.Reader numbers records: decoded like the
+// reader, split at line breaks or every ach.RecordLength runes, skipping empty lines.
+func readerRecord(input []byte, n int) ([]rune, error) {
+	decoded, err := charset.NewReader(bytes.NewReader(input), "text/plain")
+	if err != nil {
+		return nil, err
+	}
+	text, err := io.ReadAll(decoded)
+	if err != nil {
+		return nil, err
+	}
+	var record []rune
+	count := 0
+	for _, r := range string(text) {
+		if r != '\n' && r != '\r' {
+			record = append(record, r)
+			if len(record) < ach.RecordLength {
+				continue
+			}
+		} else if len(record) == 0 {
+			continue
+		}
+		if count++; count == n {
+			return record, nil
+		}
+		record = record[:0]
+	}
+	return nil, errors.New("FileControl record not found in input")
 }
 
 type controlSummary struct {

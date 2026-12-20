@@ -268,6 +268,19 @@ func TestValidateTotalsCLI(t *testing.T) {
 	unreadableCredit := write("unreadable-credit.ach", rewriteACHRecord(t, ppd, '9', func(record string) string {
 		return record[:43] + "00000000000X" + record[55:]
 	}))
+	// A padding record holding a copy of the original control fields must not vouch for the parsed record.
+	var originalControl string
+	rewriteACHRecord(t, ppd, '9', func(record string) string {
+		originalControl = record
+		return record
+	})
+	padding := []byte(strings.Repeat("9", 94))
+	copiedControl := []byte("99" + originalControl[:55] + strings.Repeat("9", 37))
+	unreadableCreditCopy := write("unreadable-credit-copy.ach", bytes.Replace(fixtureBytes(t, unreadableCredit), padding, copiedControl, 1))
+	// strconv.Atoi accepts a sign, so "+" parses to the same block count but is not a digit.
+	unreadableADVBlocks := write("unreadable-adv-blocks.ach", rewriteACHRecord(t, adv, '9', func(record string) string {
+		return record[:7] + "+" + record[8:]
+	}))
 	summaryCases := []struct {
 		name      string
 		args      []string
@@ -290,6 +303,8 @@ func TestValidateTotalsCLI(t *testing.T) {
 		{name: "invalid flag", args: []string{"-summary", "-unknown"}, wantError: "flag provided but not defined", wantCode: 2},
 		{name: "unreadable credit total", args: []string{"-validate-totals", "-summary", unreadableCredit}, wantError: "must be digits"},
 		{name: "unreadable credit total whole file", args: []string{"-validate-file", "-summary", "-"}, input: fixtureBytes(t, unreadableCredit), wantError: "must be digits"},
+		{name: "unreadable credit total with copied control", args: []string{"-validate-totals", "-summary", unreadableCreditCopy}, wantError: "must be digits"},
+		{name: "unreadable ADV block count", args: []string{"-validate-totals", "-summary", unreadableADVBlocks}, wantError: "must be digits"},
 	}
 	for _, tc := range summaryCases {
 		t.Run("summary/"+tc.name, func(t *testing.T) {
