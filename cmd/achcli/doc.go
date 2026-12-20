@@ -7,13 +7,14 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/moov-io/ach"
 )
 
-func help() {
-	fmt.Printf(strings.TrimSpace(`
+func help(out io.Writer) {
+	fmt.Fprintf(out, strings.TrimSpace(`
 achcli is a tool for displaying Nacha formatted ACH files in a human readable format.
 
 USAGE
@@ -38,6 +39,6 @@ EXAMPLES
 
 FLAGS
 `), ach.Version)
-	fmt.Println("")
+	fmt.Fprintln(out)
 	flag.PrintDefaults()
 }

@@ -52,7 +52,13 @@ var (
 )
 
 func main() {
-	flag.Usage = help
+	flag.Usage = func() {
+		out := os.Stdout
+		if *flagSummary {
+			out = os.Stderr
+		}
+		help(out)
+	}
 	flag.CommandLine.Init(os.Args[0], flag.ContinueOnError)
 	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
 		if err == flag.ErrHelp {

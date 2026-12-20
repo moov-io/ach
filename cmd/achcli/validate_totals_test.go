@@ -270,6 +270,7 @@ func TestValidateTotalsCLI(t *testing.T) {
 		input     []byte
 		want      string
 		wantError string
+		wantCode  int
 	}{
 		{name: "PPD", args: []string{"-validate-totals", "-summary", "-v", valid}, want: ppdSummary},
 		{name: "stdin", args: []string{"-validate-file", "-summary", "-"}, input: ppd, want: ppdSummary},
@@ -280,6 +281,9 @@ func TestValidateTotalsCLI(t *testing.T) {
 		{name: "multiple files", args: []string{"-validate-totals", "-summary", valid, valid}, wantError: "exactly one"},
 		{name: "conflicting output", args: []string{"-validate-totals", "-summary", "-reformat=json", valid}, wantError: "cannot be combined with -reformat"},
 		{name: "requires validation", args: []string{"-summary", valid}, wantError: "requires -validate-totals or -validate-file"},
+		{name: "totals help", args: []string{"-validate-totals", "-summary", "-h"}, wantError: "cannot be combined with help"},
+		{name: "file help", args: []string{"-validate-file", "-summary", "-help"}, wantError: "cannot be combined with help"},
+		{name: "invalid flag", args: []string{"-summary", "-unknown"}, wantError: "flag provided but not defined", wantCode: 2},
 	}
 	for _, tc := range summaryCases {
 		t.Run("summary/"+tc.name, func(t *testing.T) {
@@ -291,7 +295,11 @@ func TestValidateTotalsCLI(t *testing.T) {
 			if tc.wantError != "" {
 				var exitErr *exec.ExitError
 				require.ErrorAs(t, err, &exitErr)
-				require.Equal(t, 1, exitErr.ExitCode())
+				wantCode := tc.wantCode
+				if wantCode == 0 {
+					wantCode = 1
+				}
+				require.Equal(t, wantCode, exitErr.ExitCode())
 				require.Contains(t, stderr.String(), tc.wantError)
 				require.Empty(t, stdout)
 				return
