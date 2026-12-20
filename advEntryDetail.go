@@ -226,7 +226,10 @@ func (ed *ADVEntryDetail) Validate() error {
 	}
 	calculated := CalculateCheckDigit(ed.RDFIIdentificationField())
 
-	edCheckDigit, _ := strconv.Atoi(ed.CheckDigit)
+	edCheckDigit, err := strconv.Atoi(ed.CheckDigit)
+	if err != nil {
+		return fieldError("CheckDigit", err, ed.CheckDigit)
+	}
 
 	if calculated != edCheckDigit {
 		return fieldError("RDFIIdentification", NewErrValidCheckDigit(calculated), ed.CheckDigit)
