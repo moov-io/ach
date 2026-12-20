@@ -10,6 +10,18 @@ menubar: docs-menu
 
 We publish a [public Docker image `moov/ach`](https://hub.docker.com/r/moov/ach/) from Docker Hub or use this repository. No configuration is required to serve on `:8080` and metrics at `:9090/metrics` in Prometheus format.
 
+**Preview the file list without Docker (optional)**
+
+Beeceptor can simulate responses from the [ACH OpenAPI specification](https://github.com/moov-io/ach/blob/master/openapi.yaml). Create a sandbox, set `SANDBOX_URL` to its base URL, and try the file list in your client.
+
+<a href="https://beeceptor.com/openapi-mock-server/?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmoov-io%2Fach%2Fmaster%2Fopenapi.yaml"><img src="https://cdn.beeceptor.com/assets/images/buttons/mock-openapi-with-beeceptor.png" alt="Launch virtual sandbox on Beeceptor" width="376" /></a>
+
+```sh
+curl "$SANDBOX_URL/files"
+```
+
+Use only synthetic data. For ACH file creation and validation, run the Docker image below.
+
 Pull & start the Docker image:
 ```
 docker pull moov/ach:latest
