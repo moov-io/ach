@@ -281,6 +281,13 @@ func TestValidateTotalsCLI(t *testing.T) {
 	unreadableADVBlocks := write("unreadable-adv-blocks.ach", rewriteACHRecord(t, adv, '9', func(record string) string {
 		return record[:7] + "+" + record[8:]
 	}))
+	// The reader parses a short final record without a line break but does not count it,
+	// so FileControl.LineNumber points to the record before it, here a padding record.
+	unreadableCreditLast := write("unreadable-credit-last.ach", controlLast(t, fixtureBytes(t, unreadableCredit), "\n", true, false))
+	unreadableCreditLastCRLF := write("unreadable-credit-last-crlf.ach", controlLast(t, fixtureBytes(t, unreadableCredit), "\r\n", true, false))
+	unreadableADVBlocksLast := write("unreadable-adv-blocks-last.ach", controlLast(t, fixtureBytes(t, unreadableADVBlocks), "\n", true, false))
+	// A 94-character final record without a line break is counted like any other record.
+	unreadableCreditLastFull := write("unreadable-credit-last-full.ach", controlLast(t, fixtureBytes(t, unreadableCredit), "\n", true, true))
 	summaryCases := []struct {
 		name      string
 		args      []string
@@ -305,6 +312,16 @@ func TestValidateTotalsCLI(t *testing.T) {
 		{name: "unreadable credit total whole file", args: []string{"-validate-file", "-summary", "-"}, input: fixtureBytes(t, unreadableCredit), wantError: "must be digits"},
 		{name: "unreadable credit total with copied control", args: []string{"-validate-totals", "-summary", unreadableCreditCopy}, wantError: "must be digits"},
 		{name: "unreadable ADV block count", args: []string{"-validate-totals", "-summary", unreadableADVBlocks}, wantError: "must be digits"},
+		{name: "unreadable credit total in unterminated last record", args: []string{"-validate-totals", "-summary", unreadableCreditLast}, wantError: "must be digits"},
+		{name: "unreadable credit total in unterminated last record whole file", args: []string{"-validate-file", "-summary", "-"}, input: fixtureBytes(t, unreadableCreditLast), wantError: "must be digits"},
+		{name: "unreadable credit total in unterminated last record CRLF", args: []string{"-validate-totals", "-summary", unreadableCreditLastCRLF}, wantError: "must be digits"},
+		{name: "unreadable ADV block count in unterminated last record", args: []string{"-validate-totals", "-summary", unreadableADVBlocksLast}, wantError: "must be digits"},
+		{name: "unreadable credit total in full-width unterminated last record", args: []string{"-validate-totals", "-summary", unreadableCreditLastFull}, wantError: "must be digits"},
+		{name: "PPD unterminated last record without padding", args: []string{"-validate-totals", "-summary", write("ppd-last-no-padding.ach", controlLast(t, ppd, "\n", false, false))}, want: ppdSummary},
+		{name: "PPD unterminated last record", args: []string{"-validate-totals", "-summary", write("ppd-last.ach", controlLast(t, ppd, "\n", true, false))}, want: ppdSummary},
+		{name: "PPD unterminated last record CRLF", args: []string{"-validate-file", "-summary", write("ppd-last-crlf.ach", controlLast(t, ppd, "\r\n", true, false))}, want: ppdSummary},
+		{name: "ADV unterminated last record", args: []string{"-validate-totals", "-summary", write("adv-last.ach", controlLast(t, adv, "\n", true, false))},
+			want: `{"batchCount":1,"entryAddendaCount":2,"totalDebitCents":250000,"totalCreditCents":50000}`},
 	}
 	for _, tc := range summaryCases {
 		t.Run("summary/"+tc.name, func(t *testing.T) {
@@ -455,4 +472,33 @@ func fixtureBytes(t *testing.T, path string) []byte {
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	return data
+}
+
+// controlLast moves the file control record after the padding records (or drops the padding
+// when padding is false), pads the control to 94 characters when full is true or trims its
+// trailing spaces otherwise, and joins the records with newline without a final line break.
+func controlLast(t *testing.T, data []byte, newline string, padding, full bool) []byte {
+	t.Helper()
+	var records []string
+	control := ""
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, "99"):
+			if padding {
+				records = append(records, line)
+			}
+		case line[0] == '9':
+			control = strings.TrimRight(line, " ")
+			require.Less(t, len(control), 94)
+			if full {
+				control += strings.Repeat(" ", 94-len(control))
+			}
+		default:
+			records = append(records, line)
+		}
+	}
+	require.NotEmpty(t, control, "missing file control record in fixture")
+	require.Equal(t, padding, strings.HasPrefix(records[len(records)-1], "99"))
+	return []byte(strings.Join(append(records, control), newline))
 }

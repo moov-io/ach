@@ -42,7 +42,7 @@ func checkControlDigits(input []byte, file *ach.File) error {
 	if file.ADVControl != (ach.ADVFileControl{}) {
 		line, end = file.ADVControl.LineNumber, 71
 	}
-	record, err := readerRecord(input, line)
+	record, err := controlRecord(input, line)
 	if err != nil {
 		return err
 	}
@@ -57,9 +57,13 @@ func checkControlDigits(input []byte, file *ach.File) error {
 	return nil
 }
 
-// readerRecord returns record n (from 1) as ach.Reader numbers records: decoded like the
-// reader, split at line breaks or every ach.RecordLength runes, skipping empty lines.
-func readerRecord(input []byte, n int) ([]rune, error) {
+// controlRecord returns the record that ach.Reader parsed as the file control at line n.
+// It decodes the input like the reader and splits it at line breaks or every
+// ach.RecordLength runes, skipping empty lines. The reader parses a final record that has
+// no line break without counting it, so that record has the same number as the one before
+// it. Of the records numbered n, the reader parsed the one that starts with "9" and is not
+// padding ("99") as the file control.
+func controlRecord(input []byte, n int) ([]rune, error) {
 	decoded, err := charset.NewReader(bytes.NewReader(input), "text/plain")
 	if err != nil {
 		return nil, err
@@ -79,12 +83,20 @@ func readerRecord(input []byte, n int) ([]rune, error) {
 		} else if len(record) == 0 {
 			continue
 		}
-		if count++; count == n {
+		if count++; count == n && isControlRecord(record) {
 			return record, nil
 		}
 		record = record[:0]
 	}
+	if count == n && isControlRecord(record) {
+		return record, nil
+	}
 	return nil, errors.New("FileControl record not found in input")
+}
+
+// isControlRecord reports whether ach.Reader parses record as a file control.
+func isControlRecord(record []rune) bool {
+	return len(record) > 0 && record[0] == '9' && (len(record) == 1 || record[1] != '9')
 }
 
 type controlSummary struct {
