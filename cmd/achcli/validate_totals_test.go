@@ -263,6 +263,45 @@ func TestValidateTotalsCLI(t *testing.T) {
 		testCase{name: "file reformat ach", args: []string{"-validate-file", "-reformat=ach", valid}, want: []string{"101 ", "9000001"}},
 	)
 
+	ppdSummary := `{"batchCount":1,"entryAddendaCount":1,"totalDebitCents":100000000,"totalCreditCents":0}`
+	summaryCases := []struct {
+		name      string
+		args      []string
+		input     []byte
+		want      string
+		wantError string
+	}{
+		{name: "PPD", args: []string{"-validate-totals", "-summary", "-v", valid}, want: ppdSummary},
+		{name: "stdin", args: []string{"-validate-file", "-summary", "-"}, input: ppd, want: ppdSummary},
+		{name: "ADV", args: []string{"-validate-totals", "-summary", write("summary-adv.ach", adv)},
+			want: `{"batchCount":1,"entryAddendaCount":2,"totalDebitCents":250000,"totalCreditCents":50000}`},
+		{name: "corrupt totals", args: []string{"-validate-totals", "-summary", invalid}, wantError: "BatchCount"},
+		{name: "whole file validation", args: []string{"-validate-file", "-summary", unordered}, wantError: "ascending order"},
+		{name: "multiple files", args: []string{"-validate-totals", "-summary", valid, valid}, wantError: "exactly one"},
+		{name: "conflicting output", args: []string{"-validate-totals", "-summary", "-reformat=json", valid}, wantError: "cannot be combined with -reformat"},
+		{name: "requires validation", args: []string{"-summary", valid}, wantError: "requires -validate-totals or -validate-file"},
+	}
+	for _, tc := range summaryCases {
+		t.Run("summary/"+tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			cmd := exec.CommandContext(t.Context(), bin, tc.args...)
+			cmd.Stdin = bytes.NewReader(tc.input)
+			cmd.Stderr = &stderr
+			stdout, err := cmd.Output()
+			if tc.wantError != "" {
+				var exitErr *exec.ExitError
+				require.ErrorAs(t, err, &exitErr)
+				require.Equal(t, 1, exitErr.ExitCode())
+				require.Contains(t, stderr.String(), tc.wantError)
+				require.Empty(t, stdout)
+				return
+			}
+			require.NoError(t, err, "%s", stderr.String())
+			require.Empty(t, stderr.String())
+			require.JSONEq(t, tc.want, string(stdout))
+		})
+	}
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			before, err := os.ReadDir(dir)

@@ -6,6 +6,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -37,6 +38,7 @@ var (
 	flagSkipValidation = flag.Bool("skip-validation", false, "Skip all validation checks")
 	flagValidateOpts   = flag.String("validate", "", "Path to config file in json format to enable validation opts")
 	flagValidateTotals = flag.Bool("validate-totals", false, "Validate original raw ACH control totals; with -reformat write to stdout if they pass")
+	flagSummary        = flag.Bool("summary", false, "Write validated file counts and debit and credit totals to stdout as JSON")
 	flagValidateFile   = flag.Bool("validate-file", false, "Like -validate-totals, but check with File.ValidateWith as the HTTP server's validate endpoint does")
 
 	// Fix commands
@@ -45,7 +47,7 @@ var (
 
 	// reversing is true when -reverse was given, also when its value is empty.
 	reversing bool
-	// messages is where errors and -v output go. With -reverse stdout only holds the new file.
+	// messages is where errors and -v output go. With -reverse or -summary stdout holds only the result.
 	messages = os.Stdout
 )
 
@@ -55,8 +57,10 @@ func main() {
 	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			if v, ok := selectedValidation(); ok {
-				fmt.Printf("ERROR: %s cannot be combined with help\n", v.flag)
-				os.Exit(1)
+				if *flagSummary {
+					messages = os.Stderr
+				}
+				exitOnError(fmt.Errorf("%s cannot be combined with help", v.flag))
 			}
 			return
 		}
@@ -67,10 +71,16 @@ func main() {
 		messages = os.Stderr
 	}
 
+	if *flagSummary {
+		messages = os.Stderr
+		if _, ok := selectedValidation(); !ok {
+			exitOnError(errors.New("-summary requires -validate-totals or -validate-file"))
+		}
+	}
 	if v, ok := selectedValidation(); ok {
 		exitOnError(validateTotalsFlags(v))
-		exitOnError(validateTotalsFiles(v, flag.Args(), readValidationOpts(*flagValidateOpts), *flagReformat))
-		if *flagVerbose && *flagReformat == "" {
+		exitOnError(validateTotalsFiles(v, flag.Args(), readValidationOpts(*flagValidateOpts), *flagReformat, *flagSummary))
+		if *flagVerbose && *flagReformat == "" && !*flagSummary {
 			fmt.Printf("Validated %d ACH file(s)\n", len(flag.Args()))
 		}
 		return

@@ -56,9 +56,15 @@ func validateTotalsFlags(v validationMode) error {
 	return nil
 }
 
-func validateTotalsFiles(v validationMode, paths []string, opts *ach.ValidateOpts, reformatAs string) error {
+func validateTotalsFiles(v validationMode, paths []string, opts *ach.ValidateOpts, reformatAs string, summary bool) error {
 	if len(paths) == 0 {
 		return fmt.Errorf("%s requires at least one ACH file", v.flag)
+	}
+	if summary && reformatAs != "" {
+		return errors.New("-summary cannot be combined with -reformat")
+	}
+	if summary && len(paths) != 1 {
+		return fmt.Errorf("-summary requires exactly one ACH file, found %d", len(paths))
 	}
 	if reformatAs != "" && len(paths) != 1 {
 		return fmt.Errorf("%s with -reformat requires exactly one ACH file, found %d", v.flag, len(paths))
@@ -77,6 +83,8 @@ func validateTotalsFiles(v validationMode, paths []string, opts *ach.ValidateOpt
 		file, err := validateTotalsFile(v, path, opts)
 		if err != nil {
 			failures = append(failures, err)
+		} else if summary {
+			return writeControlSummary(os.Stdout, file)
 		} else if reformatAs != "" {
 			return writeFormat(os.Stdout, reformatAs, file)
 		}
