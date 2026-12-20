@@ -19,6 +19,7 @@ package ach
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -375,4 +376,28 @@ func TestADVEntryDetailAmountOverflow(t *testing.T) {
 
 	ed.Amount = 1234567890123
 	require.ErrorContains(t, ed.Validate(), "Amount 1234567890123 does not match formatted value 234567890123")
+}
+
+func TestADVEntryDetailInvalidCheckDigit(t *testing.T) {
+	// Routing prefix whose calculated check digit is 0 would previously accept
+	// empty or non-numeric CheckDigit values because strconv.Atoi's error was ignored.
+	for _, tc := range []struct {
+		name       string
+		rdfi       string
+		checkDigit string
+	}{
+		{name: "non-numeric", rdfi: "23138010", checkDigit: "XYZ"},
+		{name: "empty when calculated digit is 0", rdfi: "02100005", checkDigit: ""},
+		{name: "blank when calculated digit is 0", rdfi: "02100005", checkDigit: " "},
+		{name: "alpha when calculated digit is 0", rdfi: "02100005", checkDigit: "X"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ed := mockADVEntryDetail()
+			ed.RDFIIdentification = tc.rdfi
+			ed.CheckDigit = tc.checkDigit
+			err := ed.Validate()
+			require.ErrorIs(t, err, strconv.ErrSyntax)
+			require.True(t, base.Match(err, &strconv.NumError{}), "expected *strconv.NumError, got %T: %v", err, err)
+		})
+	}
 }
