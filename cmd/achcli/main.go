@@ -52,9 +52,11 @@ var (
 )
 
 func main() {
+	// Parsing stops at -h, so -summary after it is not parsed yet; check the raw arguments too.
+	summaryArg := summaryRequested(os.Args[1:])
 	flag.Usage = func() {
 		out := os.Stdout
-		if *flagSummary {
+		if *flagSummary || summaryArg {
 			out = os.Stderr
 		}
 		help(out)
@@ -63,7 +65,7 @@ func main() {
 	if err := flag.CommandLine.Parse(os.Args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			if v, ok := selectedValidation(); ok {
-				if *flagSummary {
+				if *flagSummary || summaryArg {
 					messages = os.Stderr
 				}
 				exitOnError(fmt.Errorf("%s cannot be combined with help", v.flag))

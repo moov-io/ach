@@ -264,6 +264,10 @@ func TestValidateTotalsCLI(t *testing.T) {
 	)
 
 	ppdSummary := `{"batchCount":1,"entryAddendaCount":1,"totalDebitCents":100000000,"totalCreditCents":0}`
+	// The fixture has no credits, so an unreadable credit total parses as 0 and matches the computed total.
+	unreadableCredit := write("unreadable-credit.ach", rewriteACHRecord(t, ppd, '9', func(record string) string {
+		return record[:43] + "00000000000X" + record[55:]
+	}))
 	summaryCases := []struct {
 		name      string
 		args      []string
@@ -284,6 +288,8 @@ func TestValidateTotalsCLI(t *testing.T) {
 		{name: "totals help", args: []string{"-validate-totals", "-summary", "-h"}, wantError: "cannot be combined with help"},
 		{name: "file help", args: []string{"-validate-file", "-summary", "-help"}, wantError: "cannot be combined with help"},
 		{name: "invalid flag", args: []string{"-summary", "-unknown"}, wantError: "flag provided but not defined", wantCode: 2},
+		{name: "unreadable credit total", args: []string{"-validate-totals", "-summary", unreadableCredit}, wantError: "must be digits"},
+		{name: "unreadable credit total whole file", args: []string{"-validate-file", "-summary", "-"}, input: fixtureBytes(t, unreadableCredit), wantError: "must be digits"},
 	}
 	for _, tc := range summaryCases {
 		t.Run("summary/"+tc.name, func(t *testing.T) {
@@ -309,6 +315,51 @@ func TestValidateTotalsCLI(t *testing.T) {
 			require.JSONEq(t, tc.want, string(stdout))
 		})
 	}
+
+	// Help stops flag parsing, so -summary after -h must still keep usage off stdout.
+	helpCases := []struct {
+		name       string
+		args       []string
+		wantStdout bool
+	}{
+		{name: "help before summary", args: []string{"-h", "-summary"}},
+		{name: "help before summary and validation", args: []string{"-h", "-validate-totals", "-summary", valid}},
+		{name: "long help before long summary", args: []string{"--help", "--summary=true"}},
+		{name: "help with summary disabled", args: []string{"-h", "-summary=false"}, wantStdout: true},
+		{name: "help", args: []string{"-h"}, wantStdout: true},
+	}
+	for _, tc := range helpCases {
+		t.Run("summary/"+tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			cmd := exec.CommandContext(t.Context(), bin, tc.args...)
+			cmd.Stderr = &stderr
+			stdout, err := cmd.Output()
+			require.NoError(t, err, "%s", stderr.String())
+			if tc.wantStdout {
+				require.Contains(t, string(stdout), "USAGE")
+				return
+			}
+			require.Empty(t, stdout)
+			require.Contains(t, stderr.String(), "USAGE")
+		})
+	}
+
+	t.Run("summary/write failure", func(t *testing.T) {
+		readOnly, err := os.Open(valid)
+		require.NoError(t, err)
+		defer readOnly.Close()
+		var stderr bytes.Buffer
+		cmd := exec.CommandContext(t.Context(), bin, "-validate-totals", "-summary", valid)
+		cmd.Stdout = readOnly
+		cmd.Stderr = &stderr
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, cmd.Run(), &exitErr)
+		require.Equal(t, 1, exitErr.ExitCode())
+		require.Contains(t, stderr.String(), "ERROR")
+		after, err := os.ReadFile(valid)
+		require.NoError(t, err)
+		require.Equal(t, ppd, after)
+	})
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -382,4 +433,11 @@ func rewriteACHRecord(t *testing.T, data []byte, recordType byte, rewrite func(s
 	}
 	t.Fatalf("missing record type %c in fixture", recordType)
 	return nil
+}
+
+func fixtureBytes(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return data
 }
