@@ -2596,6 +2596,7 @@ func TestIATBatch__EntryHashMismatch(t *testing.T) {
 // change refuses every live transaction code and allows the NOC credit codes.
 func TestIATBatch__NOCRefusesLiveTransactionCodes(t *testing.T) {
 	build := func(t *testing.T, code int) IATBatch {
+		t.Helper()
 		batch := IATBatch{}
 		batch.SetHeader(mockIATNOCBatchHeaderFF())
 		batch.GetHeader().ServiceClassCode = MixedDebitsAndCredits
