@@ -8,10 +8,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -263,6 +266,136 @@ func TestValidateTotalsCLI(t *testing.T) {
 		testCase{name: "file reformat ach", args: []string{"-validate-file", "-reformat=ach", valid}, want: []string{"101 ", "9000001"}},
 	)
 
+	ppdSummary := `{"batchCount":1,"entryAddendaCount":1,"totalDebitCents":100000000,"totalCreditCents":0}`
+	// The fixture has no credits, so an unreadable credit total parses as 0 and matches the computed total.
+	unreadableCredit := write("unreadable-credit.ach", rewriteACHRecord(t, ppd, '9', func(record string) string {
+		return record[:43] + "00000000000X" + record[55:]
+	}))
+	// A padding record holding a copy of the original control fields must not vouch for the parsed record.
+	var originalControl string
+	rewriteACHRecord(t, ppd, '9', func(record string) string {
+		originalControl = record
+		return record
+	})
+	padding := []byte(strings.Repeat("9", 94))
+	copiedControl := []byte("99" + originalControl[:55] + strings.Repeat("9", 37))
+	unreadableCreditCopy := write("unreadable-credit-copy.ach", bytes.Replace(fixtureBytes(t, unreadableCredit), padding, copiedControl, 1))
+	// strconv.Atoi accepts a sign, so "+" parses to the same block count but is not a digit.
+	unreadableADVBlocks := write("unreadable-adv-blocks.ach", rewriteACHRecord(t, adv, '9', func(record string) string {
+		return record[:7] + "+" + record[8:]
+	}))
+	// The reader parses a short final record without a line break but does not count it,
+	// so FileControl.LineNumber points to the record before it, here a padding record.
+	unreadableCreditLast := write("unreadable-credit-last.ach", controlLast(t, fixtureBytes(t, unreadableCredit), "\n", true, false))
+	unreadableCreditLastCRLF := write("unreadable-credit-last-crlf.ach", controlLast(t, fixtureBytes(t, unreadableCredit), "\r\n", true, false))
+	unreadableADVBlocksLast := write("unreadable-adv-blocks-last.ach", controlLast(t, fixtureBytes(t, unreadableADVBlocks), "\n", true, false))
+	// A 94-character final record without a line break is counted like any other record.
+	unreadableCreditLastFull := write("unreadable-credit-last-full.ach", controlLast(t, fixtureBytes(t, unreadableCredit), "\n", true, true))
+	summaryCases := []struct {
+		name      string
+		args      []string
+		input     []byte
+		want      string
+		wantError string
+		wantCode  int
+	}{
+		{name: "PPD", args: []string{"-validate-totals", "-summary", "-v", valid}, want: ppdSummary},
+		{name: "stdin", args: []string{"-validate-file", "-summary", "-"}, input: ppd, want: ppdSummary},
+		{name: "ADV", args: []string{"-validate-totals", "-summary", write("summary-adv.ach", adv)},
+			want: `{"batchCount":1,"entryAddendaCount":2,"totalDebitCents":250000,"totalCreditCents":50000}`},
+		{name: "corrupt totals", args: []string{"-validate-totals", "-summary", invalid}, wantError: "BatchCount"},
+		{name: "whole file validation", args: []string{"-validate-file", "-summary", unordered}, wantError: "ascending order"},
+		{name: "multiple files", args: []string{"-validate-totals", "-summary", valid, valid}, wantError: "exactly one"},
+		{name: "conflicting output", args: []string{"-validate-totals", "-summary", "-reformat=json", valid}, wantError: "cannot be combined with -reformat"},
+		{name: "requires validation", args: []string{"-summary", valid}, wantError: "requires -validate-totals or -validate-file"},
+		{name: "totals help", args: []string{"-validate-totals", "-summary", "-h"}, wantError: "cannot be combined with help"},
+		{name: "file help", args: []string{"-validate-file", "-summary", "-help"}, wantError: "cannot be combined with help"},
+		{name: "invalid flag", args: []string{"-summary", "-unknown"}, wantError: "flag provided but not defined", wantCode: 2},
+		{name: "unreadable credit total", args: []string{"-validate-totals", "-summary", unreadableCredit}, wantError: "must be digits"},
+		{name: "unreadable credit total whole file", args: []string{"-validate-file", "-summary", "-"}, input: fixtureBytes(t, unreadableCredit), wantError: "must be digits"},
+		{name: "unreadable credit total with copied control", args: []string{"-validate-totals", "-summary", unreadableCreditCopy}, wantError: "must be digits"},
+		{name: "unreadable ADV block count", args: []string{"-validate-totals", "-summary", unreadableADVBlocks}, wantError: "must be digits"},
+		{name: "unreadable credit total in unterminated last record", args: []string{"-validate-totals", "-summary", unreadableCreditLast}, wantError: "must be digits"},
+		{name: "unreadable credit total in unterminated last record whole file", args: []string{"-validate-file", "-summary", "-"}, input: fixtureBytes(t, unreadableCreditLast), wantError: "must be digits"},
+		{name: "unreadable credit total in unterminated last record CRLF", args: []string{"-validate-totals", "-summary", unreadableCreditLastCRLF}, wantError: "must be digits"},
+		{name: "unreadable ADV block count in unterminated last record", args: []string{"-validate-totals", "-summary", unreadableADVBlocksLast}, wantError: "must be digits"},
+		{name: "unreadable credit total in full-width unterminated last record", args: []string{"-validate-totals", "-summary", unreadableCreditLastFull}, wantError: "must be digits"},
+		{name: "PPD unterminated last record without padding", args: []string{"-validate-totals", "-summary", write("ppd-last-no-padding.ach", controlLast(t, ppd, "\n", false, false))}, want: ppdSummary},
+		{name: "PPD unterminated last record", args: []string{"-validate-totals", "-summary", write("ppd-last.ach", controlLast(t, ppd, "\n", true, false))}, want: ppdSummary},
+		{name: "PPD unterminated last record CRLF", args: []string{"-validate-file", "-summary", write("ppd-last-crlf.ach", controlLast(t, ppd, "\r\n", true, false))}, want: ppdSummary},
+		{name: "ADV unterminated last record", args: []string{"-validate-totals", "-summary", write("adv-last.ach", controlLast(t, adv, "\n", true, false))},
+			want: `{"batchCount":1,"entryAddendaCount":2,"totalDebitCents":250000,"totalCreditCents":50000}`},
+	}
+	for _, tc := range summaryCases {
+		t.Run("summary/"+tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			cmd := exec.CommandContext(t.Context(), bin, tc.args...)
+			cmd.Stdin = bytes.NewReader(tc.input)
+			cmd.Stderr = &stderr
+			stdout, err := cmd.Output()
+			if tc.wantError != "" {
+				var exitErr *exec.ExitError
+				require.ErrorAs(t, err, &exitErr)
+				wantCode := tc.wantCode
+				if wantCode == 0 {
+					wantCode = 1
+				}
+				require.Equal(t, wantCode, exitErr.ExitCode())
+				require.Contains(t, stderr.String(), tc.wantError)
+				require.Empty(t, stdout)
+				return
+			}
+			require.NoError(t, err, "%s", stderr.String())
+			require.Empty(t, stderr.String())
+			require.JSONEq(t, tc.want, string(stdout))
+		})
+	}
+
+	// Help stops flag parsing, so -summary after -h must still keep usage off stdout.
+	helpCases := []struct {
+		name       string
+		args       []string
+		wantStdout bool
+	}{
+		{name: "help before summary", args: []string{"-h", "-summary"}},
+		{name: "help before summary and validation", args: []string{"-h", "-validate-totals", "-summary", valid}},
+		{name: "long help before long summary", args: []string{"--help", "--summary=true"}},
+		{name: "help with summary disabled", args: []string{"-h", "-summary=false"}, wantStdout: true},
+		{name: "help", args: []string{"-h"}, wantStdout: true},
+	}
+	for _, tc := range helpCases {
+		t.Run("summary/"+tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			cmd := exec.CommandContext(t.Context(), bin, tc.args...)
+			cmd.Stderr = &stderr
+			stdout, err := cmd.Output()
+			require.NoError(t, err, "%s", stderr.String())
+			if tc.wantStdout {
+				require.Contains(t, string(stdout), "USAGE")
+				return
+			}
+			require.Empty(t, stdout)
+			require.Contains(t, stderr.String(), "USAGE")
+		})
+	}
+
+	t.Run("summary/write failure", func(t *testing.T) {
+		readOnly, err := os.Open(valid)
+		require.NoError(t, err)
+		defer readOnly.Close()
+		var stderr bytes.Buffer
+		cmd := exec.CommandContext(t.Context(), bin, "-validate-totals", "-summary", valid)
+		cmd.Stdout = readOnly
+		cmd.Stderr = &stderr
+		var exitErr *exec.ExitError
+		require.ErrorAs(t, cmd.Run(), &exitErr)
+		require.Equal(t, 1, exitErr.ExitCode())
+		require.Contains(t, stderr.String(), "ERROR")
+		after, err := os.ReadFile(valid)
+		require.NoError(t, err)
+		require.Equal(t, ppd, after)
+	})
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			before, err := os.ReadDir(dir)
@@ -335,4 +468,68 @@ func rewriteACHRecord(t *testing.T, data []byte, recordType byte, rewrite func(s
 	}
 	t.Fatalf("missing record type %c in fixture", recordType)
 	return nil
+}
+
+func fixtureBytes(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return data
+}
+
+// controlLast moves the file control record after the padding records (or drops the padding
+// when padding is false), pads the control to 94 characters when full is true or trims its
+// trailing spaces otherwise, and joins the records with newline without a final line break.
+func controlLast(t *testing.T, data []byte, newline string, padding, full bool) []byte {
+	t.Helper()
+	var records []string
+	control := ""
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, "99"):
+			if padding {
+				records = append(records, line)
+			}
+		case line[0] == '9':
+			control = strings.TrimRight(line, " ")
+			require.Less(t, len(control), 94)
+			if full {
+				control += strings.Repeat(" ", 94-len(control))
+			}
+		default:
+			records = append(records, line)
+		}
+	}
+	require.NotEmpty(t, control, "missing file control record in fixture")
+	require.Equal(t, padding, strings.HasPrefix(records[len(records)-1], "99"))
+	return []byte(strings.Join(append(records, control), newline))
+}
+
+func TestCheckControlDigitsRange(t *testing.T) {
+	maxInt := strconv.Itoa(math.MaxInt)
+	overMaxInt := strconv.FormatUint(uint64(math.MaxInt)+1, 10)
+	for _, tc := range []struct {
+		name, debit, credit string
+		wantErr             bool
+	}{
+		{name: "largest int", debit: maxInt, credit: maxInt},
+		{name: "debit over int", debit: overMaxInt, credit: "0", wantErr: true},
+		{name: "credit over int", debit: "0", credit: overMaxInt, wantErr: true},
+		{name: "all nines", debit: "0", credit: strings.Repeat("9", 20), wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := fmt.Sprintf("9%030d%020s%020s%23s", 1, tc.debit, tc.credit, "")
+			record = record[:31] + strings.ReplaceAll(record[31:71], " ", "0") + record[71:]
+			var file ach.File
+			file.ADVControl.Parse(record)
+			file.ADVControl.LineNumber = 1
+			err := checkControlDigits([]byte(record+"\n"), &file)
+			if tc.wantErr {
+				require.ErrorContains(t, err, "too large")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }

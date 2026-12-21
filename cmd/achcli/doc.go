@@ -7,13 +7,14 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/moov-io/ach"
 )
 
-func help() {
-	fmt.Printf(strings.TrimSpace(`
+func help(out io.Writer) {
+	fmt.Fprintf(out, strings.TrimSpace(`
 achcli is a tool for displaying Nacha formatted ACH files in a human readable format.
 
 USAGE
@@ -30,6 +31,7 @@ EXAMPLES
   achcli -validate opts.json file.ach  Read an ACH File with the provided ValidateOpts
   achcli -validate-totals file.ach     Validate original raw ACH file and batch control totals
   achcli -validate-totals -reformat=json file.ach  Write JSON to stdout if original totals pass
+  achcli -validate-totals -summary file.ach        Export validated reconciliation totals as JSON
   achcli -validate-totals - < file.ach   Validate original control totals from stdin
   achcli -validate-file -reformat=json file.ach  Write JSON to stdout if File.ValidateWith passes
   achcli -version                      Print the version of achcli (Example: %s)
@@ -37,6 +39,6 @@ EXAMPLES
 
 FLAGS
 `), ach.Version)
-	fmt.Println("")
+	fmt.Fprintln(out)
 	flag.PrintDefaults()
 }
