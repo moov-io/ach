@@ -367,7 +367,7 @@ func (addenda98 *Addenda98) ParseCorrectedData(options ...correctedDataOption) *
 		if utf8.RuneCountInString(data) > 17 {
 			out.AccountNumber = first(17, data)
 
-			n, err := strconv.Atoi(strings.TrimSpace(data[17:]))
+			n, err := strconv.Atoi(strings.TrimSpace(string([]rune(data)[17:])))
 			if err == nil {
 				out.TransactionCode = n
 				return &out
@@ -398,22 +398,22 @@ func (addenda98 *Addenda98) ParseCorrectedData(options ...correctedDataOption) *
 		}
 
 		var parts []string
-		if n := len(data); n > 9 {
-			out.RoutingNumber = data[:9]
+		if runes := []rune(data); len(runes) > 9 {
+			out.RoutingNumber = string(runes[:9])
 
 			// Nacha's layout: DFI Account Number in positions 10-26 and the Transaction
 			// Code in 27-28, so an account number of 17 characters, or one holding a
 			// space, is read whole.
 			var account, txcode string
-			if n >= 28 {
-				account, txcode = strings.TrimSpace(data[9:26]), data[26:28]
+			if len(runes) >= 28 {
+				account, txcode = strings.TrimSpace(string(runes[9:26])), string(runes[26:28])
 			}
-			if _, err := strconv.ParseUint(txcode, 10, 8); err == nil && account != "" && strings.TrimSpace(data[28:]) == "" {
+			if _, err := strconv.ParseUint(txcode, 10, 8); err == nil && account != "" && strings.TrimSpace(string(runes[28:])) == "" {
 				parts = []string{account, txcode}
 			} else {
 				// Otherwise read whitespace separated fields, as written with the
 				// Transaction Code in positions 28-29.
-				parts = strings.Fields(data[9:])
+				parts = strings.Fields(string(runes[9:]))
 			}
 		}
 		// Return nothing if we have extra data
@@ -457,7 +457,7 @@ func first(size int, data string) string {
 			return ""
 		}
 	}
-	return strings.TrimSpace(data[:size])
+	return strings.TrimSpace(string([]rune(data)[:size]))
 }
 
 const correctedDataCharLength = 29

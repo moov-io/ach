@@ -421,6 +421,39 @@ func TestCorrectedData__ParseCorrectedData(t *testing.T) {
 				TransactionCode: 22,
 			},
 		},
+		// Corrected Data positions are characters, not bytes
+		{
+			changeCode:    "C01",
+			correctedData: "1234567890123456Ñ",
+			expected:      &CorrectedData{AccountNumber: "1234567890123456Ñ"},
+		},
+		{
+			changeCode:    "C04",
+			correctedData: "José Ángel Núñez Peñas",
+			expected:      &CorrectedData{Name: "José Ángel Núñez Peñas"},
+		},
+		{
+			changeCode:    "C06",
+			correctedData: "1234567890123456Ñ   22",
+			expected: &CorrectedData{
+				AccountNumber:   "1234567890123456Ñ",
+				TransactionCode: 22,
+			},
+		},
+		{
+			changeCode:    "C07",
+			correctedData: "9876543201234567890123456Ñ22",
+			expected: &CorrectedData{
+				RoutingNumber:   "987654320",
+				AccountNumber:   "1234567890123456Ñ",
+				TransactionCode: 22,
+			},
+		},
+		{
+			changeCode:    "C09",
+			correctedData: "Identificación Núm 123",
+			expected:      &CorrectedData{Identification: "Identificación Núm 123"},
+		},
 		{
 			changeCode:    "C07",
 			correctedData: "987654320  12345  22",
