@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -35,12 +36,13 @@ func summaryRequested(args []string) bool {
 	return enabled
 }
 
-// checkControlDigits rejects a file control record whose counts or totals are not digits.
-// The reader parses such fields as 0, which can match a computed total of 0.
+// checkControlDigits rejects a file control record whose counts or totals are not digits,
+// or whose debit or credit total does not fit in an int. The reader parses such fields as 0
+// or the largest int, which can match the computed total.
 func checkControlDigits(input []byte, file *ach.File) error {
-	line, end := file.Control.LineNumber, 55
+	line, credit, end := file.Control.LineNumber, 43, 55
 	if file.ADVControl != (ach.ADVFileControl{}) {
-		line, end = file.ADVControl.LineNumber, 71
+		line, credit, end = file.ADVControl.LineNumber, 51, 71
 	}
 	record, err := controlRecord(input, line)
 	if err != nil {
@@ -52,6 +54,11 @@ func checkControlDigits(input []byte, file *ach.File) error {
 	for _, r := range record[1:end] {
 		if r < '0' || r > '9' {
 			return errors.New("FileControl counts and totals must be digits")
+		}
+	}
+	for _, total := range [][]rune{record[31:credit], record[credit:end]} {
+		if _, err := strconv.Atoi(string(total)); err != nil {
+			return errors.New("FileControl debit or credit total is too large")
 		}
 	}
 	return nil
@@ -68,13 +75,17 @@ func controlRecord(input []byte, n int) ([]rune, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, err := io.ReadAll(decoded)
-	if err != nil {
-		return nil, err
-	}
+	runes := bufio.NewReader(decoded)
 	var record []rune
 	count := 0
-	for _, r := range string(text) {
+	for {
+		r, _, err := runes.ReadRune()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
 		if r != '\n' && r != '\r' {
 			record = append(record, r)
 			if len(record) < ach.RecordLength {

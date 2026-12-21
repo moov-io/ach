@@ -125,7 +125,8 @@ For one raw ACH file or stdin, stdout contains a single JSON object after valida
 The object has `batchCount`, `entryAddendaCount`, `totalDebitCents`, and `totalCreditCents`
 from the original file control record. The output contains no names, routing numbers,
 account numbers, or payment descriptions. Errors go to stderr and leave stdout empty.
-Counts and totals in the original file control record must be digits.
+Counts and totals in the original file control record must be digits,
+and the debit and credit totals must fit in a Go `int`.
 Use `-summary` with either validation mode. It cannot be combined with `-reformat`.
 
 Use stdout only when achcli exits with status `0`. If writing the JSON fails, achcli exits

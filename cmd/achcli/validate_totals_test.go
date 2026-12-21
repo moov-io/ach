@@ -8,10 +8,13 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -501,4 +504,32 @@ func controlLast(t *testing.T, data []byte, newline string, padding, full bool) 
 	require.NotEmpty(t, control, "missing file control record in fixture")
 	require.Equal(t, padding, strings.HasPrefix(records[len(records)-1], "99"))
 	return []byte(strings.Join(append(records, control), newline))
+}
+
+func TestCheckControlDigitsRange(t *testing.T) {
+	maxInt := strconv.Itoa(math.MaxInt)
+	overMaxInt := strconv.FormatUint(uint64(math.MaxInt)+1, 10)
+	for _, tc := range []struct {
+		name, debit, credit string
+		wantErr             bool
+	}{
+		{name: "largest int", debit: maxInt, credit: maxInt},
+		{name: "debit over int", debit: overMaxInt, credit: "0", wantErr: true},
+		{name: "credit over int", debit: "0", credit: overMaxInt, wantErr: true},
+		{name: "all nines", debit: "0", credit: strings.Repeat("9", 20), wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			record := fmt.Sprintf("9%030d%020s%020s%23s", 1, tc.debit, tc.credit, "")
+			record = record[:31] + strings.ReplaceAll(record[31:71], " ", "0") + record[71:]
+			var file ach.File
+			file.ADVControl.Parse(record)
+			file.ADVControl.LineNumber = 1
+			err := checkControlDigits([]byte(record+"\n"), &file)
+			if tc.wantErr {
+				require.ErrorContains(t, err, "too large")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
 }
