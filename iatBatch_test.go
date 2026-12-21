@@ -19,6 +19,7 @@ package ach
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -2526,6 +2527,110 @@ func TestIATBatch__AddendaTraceNumber(t *testing.T) {
 
 			require.Equal(t, "121042880000001", entry.TraceNumber)
 			require.Equal(t, entry.TraceNumber, tc.addTN(entry))
+		})
+	}
+}
+
+// TestIATBatch__DuplicateTraceNumbers checks that IAT entry trace numbers must
+// ascend and that two entries with the same trace number are refused.
+func TestIATBatch__DuplicateTraceNumbers(t *testing.T) {
+	cases := []struct {
+		name    string
+		seqs    []int
+		wantErr bool
+	}{
+		{"ascending", []int{1, 2, 3}, false},
+		{"duplicate first pair", []int{1, 1}, true},
+		{"duplicate later pair", []int{1, 2, 2}, true},
+		{"descending", []int{2, 1}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			batch := IATBatch{}
+			batch.SetHeader(mockIATBatchHeaderFF())
+			for _, seq := range tc.seqs {
+				entry := mockIATEntryDetail()
+				entry.SetTraceNumber(batch.Header.ODFIIdentification, seq)
+				batch.AddEntry(entry)
+			}
+
+			err := batch.isSequenceAscending()
+			if tc.wantErr {
+				require.True(t, base.Match(err, ErrBatchAscending{}), "trace sequence %v: got %v", tc.seqs, err)
+			} else {
+				require.NoError(t, err, "trace sequence %v", tc.seqs)
+			}
+		})
+	}
+}
+
+// TestIATBatch__EntryHashMismatch checks that ValidateTotals and Validate refuse an
+// IAT batch control whose entry hash is lower or higher than the calculated hash.
+func TestIATBatch__EntryHashMismatch(t *testing.T) {
+	for _, delta := range []int{-1000, -1, 0, 1, 1000} {
+		t.Run(fmt.Sprintf("delta %d", delta), func(t *testing.T) {
+			batch := mockIATBatch(t)
+			hash := batch.calculateEntryHash()
+			require.Equal(t, hash, batch.GetControl().EntryHash)
+			batch.GetControl().EntryHash = hash + delta
+
+			for name, check := range map[string]func() error{
+				"ValidateTotals": batch.ValidateTotals,
+				"Validate":       batch.Validate,
+			} {
+				err := check()
+				if delta == 0 {
+					require.NoError(t, err, name)
+					continue
+				}
+				var mismatch ErrBatchCalculatedControlEquality
+				require.True(t, errors.As(err, &mismatch), "%s: %v", name, err)
+				require.Equal(t, hash, mismatch.CalculatedValue, name)
+				require.Equal(t, hash+delta, mismatch.ControlValue, name)
+			}
+		})
+	}
+}
+
+// TestIATBatch__NOCRefusesLiveTransactionCodes checks that an IAT notification of
+// change refuses every live transaction code and allows the NOC credit codes.
+func TestIATBatch__NOCRefusesLiveTransactionCodes(t *testing.T) {
+	build := func(t *testing.T, code int) IATBatch {
+		t.Helper()
+		batch := IATBatch{}
+		batch.SetHeader(mockIATNOCBatchHeaderFF())
+		batch.GetHeader().ServiceClassCode = MixedDebitsAndCredits
+		entry := mockIATEntryDetail()
+		entry.TransactionCode = code
+		entry.AddendaRecords = 1
+		entry.Category = CategoryNOC
+		entry.Addenda98 = mockIATAddenda98()
+		batch.AddEntry(entry)
+		require.NoError(t, batch.build())
+		return batch
+	}
+
+	refused := []int{
+		CheckingCredit, CheckingDebit, CheckingPrenoteCredit, CheckingPrenoteDebit,
+		CheckingZeroDollarRemittanceCredit, CheckingZeroDollarRemittanceDebit,
+		SavingsCredit, SavingsDebit, SavingsPrenoteCredit, SavingsPrenoteDebit,
+		SavingsZeroDollarRemittanceCredit, SavingsZeroDollarRemittanceDebit,
+		GLCredit, GLDebit, GLPrenoteCredit, GLPrenoteDebit,
+		GLZeroDollarRemittanceCredit, GLZeroDollarRemittanceDebit,
+		LoanCredit, LoanDebit, LoanPrenoteCredit, LoanZeroDollarRemittanceCredit,
+	}
+	for _, code := range refused {
+		t.Run(fmt.Sprintf("refused %d", code), func(t *testing.T) {
+			batch := build(t, code)
+			err := batch.Validate()
+			require.True(t, base.Match(err, ErrBatchTransactionCode), "code %d: %v", code, err)
+		})
+	}
+
+	for _, code := range []int{CheckingReturnNOCCredit, SavingsReturnNOCCredit} {
+		t.Run(fmt.Sprintf("allowed %d", code), func(t *testing.T) {
+			batch := build(t, code)
+			require.NoError(t, batch.Validate())
 		})
 	}
 }
