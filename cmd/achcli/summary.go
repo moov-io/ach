@@ -19,7 +19,7 @@ import (
 
 // summaryRequested reports whether -summary is enabled in args, read without the flag package.
 func summaryRequested(args []string) bool {
-	enabled := false
+	enabled, invalid := false, false
 	for _, arg := range args {
 		if arg == "--" {
 			break
@@ -30,10 +30,14 @@ func summaryRequested(args []string) bool {
 		}
 		enabled = true
 		if hasValue {
-			enabled, _ = strconv.ParseBool(value)
+			var err error
+			enabled, err = strconv.ParseBool(value)
+			if err != nil {
+				invalid = true
+			}
 		}
 	}
-	return enabled
+	return enabled || invalid
 }
 
 // checkControlDigits rejects a file control record whose counts or totals are not digits,
