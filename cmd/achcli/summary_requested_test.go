@@ -22,6 +22,8 @@ func TestSummaryRequested(t *testing.T) {
 		{args: []string{"-h", "-summary=false"}, want: false},
 		{args: []string{"-summary=bad"}, want: true},
 		{args: []string{"-summary=bad", "-summary=false"}, want: true},
+		{args: []string{"-reverse", "-summary=bad", "-h"}, want: false},
+		{args: []string{"-validate", "-summary", "-h"}, want: false},
 		{args: []string{"--", "-summary"}, want: false},
 	}
 	for _, tc := range cases {
