@@ -1350,20 +1350,24 @@ func (b *Batch) upsertOffsets() error {
 	}
 
 	// remove any Offset records already on the batch
+	var debitAddenda, creditAddenda []*Addenda05
 	for i := 0; i < len(b.Entries); i++ {
 		// TODO(adam): Should we remove this based on checking the last element is
 		// debit/credit and sums to all the other elements (which are mutually exclusive to
 		// the last record being debit or credit)?
 		// See: https://github.com/moov-io/ach/issues/540
 		if strings.EqualFold(b.Entries[i].IndividualName, offsetIndividualName) {
+			entry := b.Entries[i]
 			// fixup BatchControl records for our conditional after this for loop
-			if b.Entries[i].TransactionCode == CheckingCredit || b.Entries[i].TransactionCode == SavingsCredit {
-				b.Control.TotalCreditEntryDollarAmount -= b.Entries[i].Amount
+			if entry.TransactionCode == CheckingCredit || entry.TransactionCode == SavingsCredit {
+				b.Control.TotalCreditEntryDollarAmount -= entry.Amount
+				creditAddenda = append(creditAddenda, entry.Addenda05...)
 			} else {
-				b.Control.TotalDebitEntryDollarAmount -= b.Entries[i].Amount
+				b.Control.TotalDebitEntryDollarAmount -= entry.Amount
+				debitAddenda = append(debitAddenda, entry.Addenda05...)
 			}
-			// remove the EntryDetail
-			b.Control.EntryAddendaCount -= 1
+			// remove the EntryDetail and its addenda records
+			b.Control.EntryAddendaCount -= 1 + entry.addendaCount()
 			b.Entries = append(b.Entries[:i], b.Entries[i+1:]...)
 			i--
 		}
@@ -1407,14 +1411,29 @@ func (b *Batch) upsertOffsets() error {
 	}
 
 	// Add both EntryDetails to our Batch and recalculate some fields
+	copyAddenda := func(ed *EntryDetail, addenda []*Addenda05) {
+		for _, a := range addenda {
+			if a == nil {
+				continue
+			}
+			a.SequenceNumber = len(ed.Addenda05) + 1
+			a.EntryDetailSequenceNumber = b.parseNumField(ed.TraceNumberField()[8:])
+			ed.Addenda05 = append(ed.Addenda05, a)
+		}
+		if len(ed.Addenda05) > 0 {
+			ed.AddendaRecordIndicator = 1
+		}
+	}
 	if debitED != nil {
+		copyAddenda(debitED, debitAddenda)
 		b.AddEntry(debitED)
-		b.Control.EntryAddendaCount += 1
+		b.Control.EntryAddendaCount += 1 + debitED.addendaCount()
 		b.Control.TotalDebitEntryDollarAmount += debitED.Amount
 	}
 	if creditED != nil {
+		copyAddenda(creditED, creditAddenda)
 		b.AddEntry(creditED)
-		b.Control.EntryAddendaCount += 1
+		b.Control.EntryAddendaCount += 1 + creditED.addendaCount()
 		b.Control.TotalCreditEntryDollarAmount += creditED.Amount
 	}
 	b.Header.ServiceClassCode = MixedDebitsAndCredits
