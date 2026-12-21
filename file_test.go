@@ -3996,3 +3996,70 @@ func TestFile__ValidateWithOverrides(t *testing.T) {
 		require.ErrorContains(t, file.ValidateWith(&ValidateOpts{}), "Batch numbers must be in ascending order")
 	})
 }
+
+// TestFile__IATEntryCategoryFromAddenda checks that setIATEntryRecordType sets the
+// category of an IAT entry from its addenda when the category is empty, and keeps
+// a category that is already set.
+func TestFile__IATEntryCategoryFromAddenda(t *testing.T) {
+	cases := []struct {
+		name      string
+		addenda98 *Addenda98
+		addenda99 *Addenda99
+		category  string
+		want      string
+	}{
+		{name: "noc", addenda98: NewAddenda98(), want: CategoryNOC},
+		{name: "return", addenda99: NewAddenda99(), want: CategoryReturn},
+		{name: "forward", want: CategoryForward},
+		{name: "explicit category kept", addenda98: NewAddenda98(), category: CategoryForward, want: CategoryForward},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			e := &IATEntryDetail{
+				Addenda98: tc.addenda98,
+				Addenda99: tc.addenda99,
+				Category:  tc.category,
+			}
+			setIATEntryRecordType(e)
+			require.Equal(t, tc.want, e.Category)
+			if tc.addenda98 != nil {
+				require.Equal(t, "98", e.Addenda98.TypeCode)
+			}
+		})
+	}
+}
+
+// TestFileFromJSON_IATWithoutCategory checks that IAT entries decoded from JSON
+// without a category get the category of their addenda.
+func TestFileFromJSON_IATWithoutCategory(t *testing.T) {
+	cases := []struct {
+		name string
+		file string
+		want string
+	}{
+		{"noc", "iat-addenda98.ach", CategoryNOC},
+		{"return", "iat-addenda99.ach", CategoryReturn},
+		{"forward", "20180713-IAT.ach", CategoryForward},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			src, err := readACHFilepath(filepath.Join("test", "testdata", tc.file))
+			require.NoError(t, err)
+
+			bs, err := json.Marshal(src)
+			require.NoError(t, err)
+			bs = removeJSONCategory(t, bs)
+
+			file, err := FileFromJSON(bs)
+			require.NoError(t, err)
+			require.NotEmpty(t, file.IATBatches)
+			for _, batch := range file.IATBatches {
+				require.NotEmpty(t, batch.Entries)
+				for _, entry := range batch.Entries {
+					require.Equal(t, tc.want, entry.Category)
+				}
+			}
+			require.NoError(t, file.Validate())
+		})
+	}
+}

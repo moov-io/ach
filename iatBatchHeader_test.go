@@ -773,3 +773,32 @@ func TestIATBatchHeaderEqual_DestinationCountry(t *testing.T) {
 		t.Error("headers with different destination countries must not be equal")
 	}
 }
+
+// TestIATBatchHeader__ForeignExchangeIndicators checks that FV, VF and FF are
+// valid foreign exchange indicators and that other indicators are refused.
+func TestIATBatchHeader__ForeignExchangeIndicators(t *testing.T) {
+	cases := []struct {
+		indicator string
+		valid     bool
+	}{
+		{"FV", true},
+		{"VF", true},
+		{"FF", true},
+		{"VV", false},
+		{"XY", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.indicator, func(t *testing.T) {
+			bh := mockIATBatchHeaderFF()
+			bh.ForeignExchangeIndicator = tc.indicator
+			err := bh.Validate()
+			if tc.valid {
+				if err != nil {
+					t.Errorf("%s: %T: %s", tc.indicator, err, err)
+				}
+			} else if !base.Match(err, ErrForeignExchangeIndicator) {
+				t.Errorf("%s: %T: %s", tc.indicator, err, err)
+			}
+		})
+	}
+}
