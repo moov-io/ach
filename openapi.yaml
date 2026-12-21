@@ -127,7 +127,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/CreateFileResponse'
         '400':
-          description: "The File is not valid, or a File with the same ID exists. See error in response body"
+          description: |
+            The File is not valid. The service stores a File that fails validation, so the response has its `id` and `file`.
+            If a File with the same ID exists, the service does not store the new File. The `error` is `already exists` and the `id` is the ID of the File that exists. The `file` is the File that the request sent.
+            The `ID` and `File` keys are older names of `id` and `file`. They have the same values and stay for existing clients.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateFileErrorResponse'
+        '413':
+          description: The request body is too large. The response has only the `error` key.
           content:
             application/json:
               schema:
@@ -251,11 +260,11 @@ paths:
             example: "3f2d23ee214"
       responses:
         '200':
-          description: A File object for the supplied ID
+          description: An object containing the File for the supplied ID
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/File'
+                $ref: '#/components/schemas/GetFileResponse'
         '404':
           description: A resource with the specified ID was not found
     delete:
@@ -398,7 +407,7 @@ paths:
         '200':
           description: File built successfully without errors.
           content:
-            text/plain:
+            application/json:
               schema:
                 $ref: '#/components/schemas/BuildFileResponse'
   /files/{fileID}/contents:
@@ -523,7 +532,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: 'https://raw.githubusercontent.com/moov-io/base/master/api/common.yaml#/components/schemas/Error'
+                $ref: '#/components/schemas/ValidateFileResponse'
         '400':
           description: Validation failed, or a query parameter is not a valid boolean. Check response for errors
   /files/{fileID}/balance:
@@ -744,6 +753,10 @@ paths:
       responses:
         '200':
           description: Batch added to File
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreateBatchResponse'
         '400':
           description: See error in response body
           content:
@@ -781,11 +794,11 @@ paths:
             example: "45758063"
       responses:
         '200':
-          description: Batch object
+          description: An object containing the Batch for the supplied ID
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Batch'
+                $ref: '#/components/schemas/GetBatchResponse'
         '404':
           description: Batch or File not found
     delete:
@@ -817,6 +830,10 @@ paths:
       responses:
         '200':
           description: Batch deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteBatchResponse'
         '404':
           description: Batch or File not found
   /segment:
@@ -1082,8 +1099,8 @@ components:
           $ref: '#/components/schemas/File'
         error:
           type: string
-          description: An error message describing the problem intended for humans.
-          example: Any error(s) present.
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
     CreateFile:
       description: \`batches\` OR `IATBatches` is required
       properties:
@@ -1121,8 +1138,8 @@ components:
           $ref: '#/components/schemas/File'
         error:
           type: string
-          description: An error message describing the problem intended for humans.
-          example: Validation error(s) present.
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
     CreateFileErrorResponse:
       description: A response for a File that is not valid. The `file` is the File as the server read it, so it can have values that a valid File does not have.
       properties:
@@ -1145,6 +1162,44 @@ components:
           type: string
           description: An error message describing the problem intended for humans.
           example: Validation error(s) present.
+    GetFileResponse:
+      type: object
+      description: An object containing a File
+      properties:
+        file:
+          $ref: '#/components/schemas/File'
+        error:
+          type: string
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
+    GetBatchResponse:
+      type: object
+      description: An object containing a Batch
+      properties:
+        batch:
+          $ref: '#/components/schemas/Batch'
+        error:
+          type: string
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
+    CreateBatchResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Batch ID
+          example: "45758063"
+        error:
+          type: string
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
+    DeleteBatchResponse:
+      type: object
+      properties:
+        error:
+          type: string
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
     DeleteFileResponse:
       properties:
         error:
@@ -1207,8 +1262,8 @@ components:
           $ref: '#/components/schemas/File'
         error:
           type: string
-          description: An error message describing the problem intended for humans.
-          example: Validation error(s) present.
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
     FlattenFileResponse:
       properties:
         id:
@@ -1219,8 +1274,8 @@ components:
           $ref: '#/components/schemas/File'
         error:
           type: string
-          description: An error message describing the problem intended for humans.
-          example: Validation error(s) present.
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
     File:
       properties:
         id:
@@ -1371,9 +1426,17 @@ components:
       description: Plaintext ACH file
       example: "101 222380104 1210428821805100000A094101Citadel                Bank Name"
     Files:
-      type: array
-      items:
-        $ref: '#/components/schemas/File'
+      type: object
+      description: An object containing a list of File objects
+      properties:
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/File'
+        error:
+          type: string
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
     Batch:
       properties:
         batchHeader:
@@ -1587,9 +1650,19 @@ components:
         - ODFIIdentification
         - batchNumber
     Batches:
-      type: array
-      items:
-        $ref: '#/components/schemas/Batch'
+      type: object
+      description: An object containing a list of Batch objects
+      properties:
+        batches:
+          type: array
+          nullable: true
+          description: The Batches on the File. The value is null when the File does not exist.
+          items:
+            $ref: '#/components/schemas/Batch'
+        error:
+          type: string
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
     EntryDetail:
       required:
         - amount
@@ -3128,17 +3201,23 @@ components:
           description: File ID
           example: "058960d8"
         creditFile:
-          $ref: '#/components/schemas/File'
+          description: The credit File. The value is null when the source File has no credit Batches.
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/File'
         debitFileID:
           type: string
           description: File ID
           example: "3cac5447"
         debitFile:
-          $ref: '#/components/schemas/File'
+          description: The debit File. The value is null when the source File has no debit Batches.
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/File'
         error:
           type: string
-          description: An error message describing the problem intended for humans.
-          example: Validation error(s) present.
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
     ValidateOpts:
       properties:
         requireABAOrigin:
@@ -3247,9 +3326,17 @@ components:
       properties:
         files:
           type: array
+          nullable: true
+          description: The merged Files. The value is null when the request has no Files to merge.
           items:
             $ref: '#/components/schemas/File'
+        error:
+          type: string
+          nullable: true
+          description: An error message describing the problem intended for humans. The value is null when the request is successful.
     ValidateFileResponse:
       properties:
         error:
             type: string
+            nullable: true
+            description: An error message describing the problem intended for humans. The value is null when the request is successful.
