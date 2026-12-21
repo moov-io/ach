@@ -1348,42 +1348,40 @@ func (b *Batch) upsertOffsets() error {
 	if err := CheckRoutingNumber(b.offset.RoutingNumber); err != nil {
 		return fmt.Errorf("offset: invalid routing number %s: %v", b.offset.RoutingNumber, err)
 	}
+	if err := b.offset.AccountType.validate(); err != nil {
+		return err
+	}
 
-	// remove any Offset records already on the batch
-	var debitAddenda, creditAddenda []*Addenda05
-	for i := 0; i < len(b.Entries); i++ {
+	remainingDebit := b.Control.TotalDebitEntryDollarAmount
+	remainingCredit := b.Control.TotalCreditEntryDollarAmount
+	remainingCount := b.Control.EntryAddendaCount
+	var debitOffsets, creditOffsets []*EntryDetail
+	entries := make([]*EntryDetail, 0, len(b.Entries))
+	for _, entry := range b.Entries {
 		// TODO(adam): Should we remove this based on checking the last element is
 		// debit/credit and sums to all the other elements (which are mutually exclusive to
 		// the last record being debit or credit)?
 		// See: https://github.com/moov-io/ach/issues/540
-		if strings.EqualFold(b.Entries[i].IndividualName, offsetIndividualName) {
-			entry := b.Entries[i]
-			// fixup BatchControl records for our conditional after this for loop
-			if entry.TransactionCode == CheckingCredit || entry.TransactionCode == SavingsCredit {
-				b.Control.TotalCreditEntryDollarAmount -= entry.Amount
-				creditAddenda = append(creditAddenda, entry.Addenda05...)
+		if entry != nil && strings.EqualFold(entry.IndividualName, offsetIndividualName) {
+			if entry.CreditOrDebit() == "C" {
+				remainingCredit -= entry.Amount
+				creditOffsets = append(creditOffsets, entry)
 			} else {
-				b.Control.TotalDebitEntryDollarAmount -= entry.Amount
-				debitAddenda = append(debitAddenda, entry.Addenda05...)
+				remainingDebit -= entry.Amount
+				debitOffsets = append(debitOffsets, entry)
 			}
-			// remove the EntryDetail and its addenda records
-			b.Control.EntryAddendaCount -= 1 + entry.addendaCount()
-			b.Entries = append(b.Entries[:i], b.Entries[i+1:]...)
-			i--
+			remainingCount -= 1 + entry.addendaCount()
+			continue
 		}
-	}
-
-	// Make sure the offset account type is valid
-	if err := b.offset.AccountType.validate(); err != nil {
-		return err
+		entries = append(entries, entry)
 	}
 
 	offsetCount := 1
 
 	// Create our debit offset EntryDetail
 	debitED := createOffsetEntryDetail(b.offset, b)
-	debitED.TraceNumber = fmt.Sprintf("%15.15d", lastTraceNumber(b.Entries)+offsetCount)
-	debitED.Amount = b.Control.TotalCreditEntryDollarAmount
+	debitED.TraceNumber = fmt.Sprintf("%15.15d", lastTraceNumber(entries)+offsetCount)
+	debitED.Amount = remainingCredit
 	switch b.offset.AccountType {
 	case OffsetChecking:
 		debitED.TransactionCode = CheckingDebit
@@ -1398,8 +1396,8 @@ func (b *Batch) upsertOffsets() error {
 
 	// Create our credit offset EntryDetail
 	creditED := createOffsetEntryDetail(b.offset, b)
-	creditED.TraceNumber = fmt.Sprintf("%15.15d", lastTraceNumber(b.Entries)+offsetCount)
-	creditED.Amount = b.Control.TotalDebitEntryDollarAmount
+	creditED.TraceNumber = fmt.Sprintf("%15.15d", lastTraceNumber(entries)+offsetCount)
+	creditED.Amount = remainingDebit
 	switch b.offset.AccountType {
 	case OffsetChecking:
 		creditED.TransactionCode = CheckingCredit
@@ -1410,28 +1408,48 @@ func (b *Batch) upsertOffsets() error {
 		creditED = nil // zero out so we don't add an empty OFFSET EntryDetail
 	}
 
-	// Add both EntryDetails to our Batch and recalculate some fields
-	copyAddenda := func(ed *EntryDetail, addenda []*Addenda05) {
-		for _, a := range addenda {
-			if a == nil {
+	// Check that addenda on old offsets have a matching replacement before removing them.
+	for _, side := range []struct {
+		name    string
+		offsets []*EntryDetail
+		repl    *EntryDetail
+	}{
+		{"debit", debitOffsets, debitED},
+		{"credit", creditOffsets, creditED},
+	} {
+		for _, old := range side.offsets {
+			if old.addendaCount() == 0 {
 				continue
 			}
-			a.SequenceNumber = len(ed.Addenda05) + 1
-			a.EntryDetailSequenceNumber = b.parseNumField(ed.TraceNumberField()[8:])
-			ed.Addenda05 = append(ed.Addenda05, a)
-		}
-		if len(ed.Addenda05) > 0 {
-			ed.AddendaRecordIndicator = 1
+			if side.repl == nil {
+				return fmt.Errorf("offset: cannot preserve addenda without a matching %s offset", side.name)
+			}
+			if old.RDFIIdentification != side.repl.RDFIIdentification ||
+				old.CheckDigit != side.repl.CheckDigit ||
+				old.DFIAccountNumber != side.repl.DFIAccountNumber {
+				return errors.New("offset: cannot preserve addenda for a changed offset account")
+			}
 		}
 	}
+
+	b.Entries = entries
+	b.Control.TotalDebitEntryDollarAmount = remainingDebit
+	b.Control.TotalCreditEntryDollarAmount = remainingCredit
+	b.Control.EntryAddendaCount = remainingCount
+
+	// Add both EntryDetails to our Batch and recalculate some fields
 	if debitED != nil {
-		copyAddenda(debitED, debitAddenda)
+		for _, old := range debitOffsets {
+			copyOffsetAddenda(debitED, old, b)
+		}
 		b.AddEntry(debitED)
 		b.Control.EntryAddendaCount += 1 + debitED.addendaCount()
 		b.Control.TotalDebitEntryDollarAmount += debitED.Amount
 	}
 	if creditED != nil {
-		copyAddenda(creditED, creditAddenda)
+		for _, old := range creditOffsets {
+			copyOffsetAddenda(creditED, old, b)
+		}
 		b.AddEntry(creditED)
 		b.Control.EntryAddendaCount += 1 + creditED.addendaCount()
 		b.Control.TotalCreditEntryDollarAmount += creditED.Amount
@@ -1442,6 +1460,38 @@ func (b *Batch) upsertOffsets() error {
 	b.Control.EntryHash = b.calculateEntryHash()
 
 	return nil
+}
+
+func copyOffsetAddenda(dst, src *EntryDetail, batch *Batch) {
+	if src.Addenda02 != nil && dst.Addenda02 == nil {
+		dst.Addenda02 = src.Addenda02
+	}
+	if src.Addenda98 != nil && dst.Addenda98 == nil {
+		dst.Addenda98 = src.Addenda98
+	}
+	if src.Addenda98Refused != nil && dst.Addenda98Refused == nil {
+		dst.Addenda98Refused = src.Addenda98Refused
+	}
+	if src.Addenda99 != nil && dst.Addenda99 == nil {
+		dst.Addenda99 = src.Addenda99
+	}
+	if src.Addenda99Dishonored != nil && dst.Addenda99Dishonored == nil {
+		dst.Addenda99Dishonored = src.Addenda99Dishonored
+	}
+	if src.Addenda99Contested != nil && dst.Addenda99Contested == nil {
+		dst.Addenda99Contested = src.Addenda99Contested
+	}
+	for _, a := range src.Addenda05 {
+		if a == nil {
+			continue
+		}
+		a.SequenceNumber = len(dst.Addenda05) + 1
+		a.EntryDetailSequenceNumber = batch.parseNumField(dst.TraceNumberField()[8:])
+		dst.Addenda05 = append(dst.Addenda05, a)
+	}
+	if dst.addendaCount() > 0 {
+		dst.AddendaRecordIndicator = 1
+	}
 }
 
 func createOffsetEntryDetail(off *Offset, batch *Batch) *EntryDetail {
