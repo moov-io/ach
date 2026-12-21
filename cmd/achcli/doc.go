@@ -40,5 +40,9 @@ EXAMPLES
 FLAGS
 `), ach.Version)
 	fmt.Fprintln(out)
+
+	output := flag.CommandLine.Output()
+	flag.CommandLine.SetOutput(out)
+	defer flag.CommandLine.SetOutput(output)
 	flag.PrintDefaults()
 }
