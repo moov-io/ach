@@ -17,6 +17,6 @@ func TestHelpWritesAllOutputToWriter(t *testing.T) {
 	var buf bytes.Buffer
 	help(&buf)
 	require.Contains(t, buf.String(), "USAGE")
-	require.Contains(t, buf.String(), "-validate-totals")
+	require.Contains(t, buf.String(), "Compare two files against each other")
 	require.Equal(t, output, flag.CommandLine.Output())
 }
