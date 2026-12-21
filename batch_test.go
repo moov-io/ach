@@ -1672,6 +1672,39 @@ func TestBatch__upsertOffsetIdempotent(t *testing.T) {
 	}
 }
 
+func TestBatch__upsertOffsetsPreservesAddenda(t *testing.T) {
+	f := mockFilePPD(t)
+	b, ok := f.Batches[0].(*BatchPPD)
+	require.True(t, ok)
+
+	b.Header.ServiceClassCode = MixedDebitsAndCredits
+	b.Entries[0].TransactionCode = CheckingCredit
+	require.NoError(t, f.Create())
+	b.WithOffset(&Offset{
+		RoutingNumber: "121042882",
+		AccountNumber: "123456789",
+		AccountType:   OffsetSavings,
+		Description:   "test offset",
+	})
+	require.NoError(t, b.Create())
+	require.Len(t, b.Entries, 2)
+
+	offset := b.Entries[1]
+	addenda := NewAddenda05()
+	addenda.PaymentRelatedInformation = "offset note"
+	offset.AddAddenda05(addenda)
+	offset.AddendaRecordIndicator = 1
+
+	require.NoError(t, b.Create())
+	require.Len(t, b.Entries, 2)
+	offset = b.Entries[1]
+	require.Len(t, offset.Addenda05, 1)
+	require.Equal(t, "offset note", offset.Addenda05[0].PaymentRelatedInformation)
+	require.Equal(t, 1, offset.Addenda05[0].SequenceNumber)
+	require.Equal(t, 1, offset.AddendaRecordIndicator)
+	require.Equal(t, 3, b.Control.EntryAddendaCount)
+}
+
 func TestBatch__upsertOffsetsErr(t *testing.T) {
 	f := mockFilePPD(t)
 	b, ok := f.Batches[0].(*BatchPPD)
