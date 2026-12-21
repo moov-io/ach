@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"flag"
 	"io"
 	"strconv"
 	"strings"
@@ -20,12 +21,20 @@ import (
 // summaryRequested reports whether -summary is enabled in args, read without the flag package.
 func summaryRequested(args []string) bool {
 	enabled, invalid := false, false
-	for _, arg := range args {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
 		if arg == "--" {
 			break
 		}
 		name, value, hasValue := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(arg, "-"), "-"), "=")
 		if !strings.HasPrefix(arg, "-") || name != "summary" {
+			if strings.HasPrefix(arg, "-") && !hasValue {
+				if f := flag.CommandLine.Lookup(name); f != nil {
+					if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); !ok || !bf.IsBoolFlag() {
+						i++
+					}
+				}
+			}
 			continue
 		}
 		enabled = true
