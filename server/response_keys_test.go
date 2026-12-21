@@ -164,3 +164,105 @@ func TestResponseKeys__DeleteFileErrorEncoding(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, w.Code)
 	require.JSONEq(t, `{"err":"not found","error":"not found"}`, w.Body.String())
 }
+
+func TestResponseKeys__WrappedResponses(t *testing.T) {
+	repo := NewRepositoryInMemory(testTTLDuration, log.NewNopLogger())
+	router := MakeHTTPHandler(NewService(repo), repo, kitlog.NewNopLogger())
+
+	bs, err := os.ReadFile(filepath.Join("..", "test", "testdata", "ppd-valid.json"))
+	require.NoError(t, err)
+
+	req := httptest.NewRequest("POST", "/files/create", strings.NewReader(string(bs)))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var created struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+	require.NotEmpty(t, created.ID)
+
+	req = httptest.NewRequest("GET", "/files/"+created.ID+"/batches", nil)
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var batches struct {
+		Batches []struct {
+			BatchHeader struct {
+				ID string `json:"id"`
+			}
+		}
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &batches))
+	require.Len(t, batches.Batches, 1)
+	batchID := batches.Batches[0].BatchHeader.ID
+	require.NotEmpty(t, batchID)
+
+	// These responses are JSON objects with the list or item under a key,
+	// and an "error" key. openapi.yaml describes the same shape.
+	cases := []struct {
+		path string
+		key  string
+	}{
+		{"/files", "files"},
+		{"/files/" + created.ID, "file"},
+		{"/files/" + created.ID + "/batches", "batches"},
+		{"/files/" + created.ID + "/batches/" + batchID, "batch"},
+		{"/files/" + created.ID + "/build", "file"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			req := httptest.NewRequest("GET", tc.path, nil)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			require.Equal(t, http.StatusOK, w.Code)
+			keys := decodeKeys(t, w)
+			require.Contains(t, keys, tc.key)
+			require.Contains(t, keys, "error")
+			require.Len(t, keys, 2)
+		})
+	}
+}
+
+func TestResponseKeys__MergeFilesEmpty(t *testing.T) {
+	repo := NewRepositoryInMemory(testTTLDuration, log.NewNopLogger())
+	router := MakeHTTPHandler(NewService(repo), repo, kitlog.NewNopLogger())
+
+	// A merge with no Files returns "files": null.
+	req := httptest.NewRequest("POST", "/merge", strings.NewReader(`{}`))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	require.JSONEq(t, `{"files":null,"error":null}`, w.Body.String())
+}
+
+func TestResponseKeys__MergeFiles(t *testing.T) {
+	repo := NewRepositoryInMemory(testTTLDuration, log.NewNopLogger())
+	router := MakeHTTPHandler(NewService(repo), repo, kitlog.NewNopLogger())
+
+	bs, err := os.ReadFile(filepath.Join("..", "test", "testdata", "ppd-valid.json"))
+	require.NoError(t, err)
+
+	req := httptest.NewRequest("POST", "/files/create", strings.NewReader(string(bs)))
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var created struct {
+		ID string `json:"id"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+
+	// The merge response is an object with "files" and "error".
+	req = httptest.NewRequest("POST", "/merge", strings.NewReader(`{"fileIDs":["`+created.ID+`"]}`))
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	keys := decodeKeys(t, w)
+	require.Contains(t, keys, "files")
+	require.Contains(t, keys, "error")
+	require.Len(t, keys, 2)
+}
