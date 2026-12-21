@@ -1705,6 +1705,91 @@ func TestBatch__upsertOffsetsPreservesAddenda(t *testing.T) {
 	require.Equal(t, 3, b.Control.EntryAddendaCount)
 }
 
+func TestBatch__upsertOffsetsPreservesOtherAddenda(t *testing.T) {
+	f := mockFilePPD(t)
+	b, ok := f.Batches[0].(*BatchPPD)
+	require.True(t, ok)
+
+	b.Header.ServiceClassCode = MixedDebitsAndCredits
+	b.Entries[0].TransactionCode = CheckingCredit
+	require.NoError(t, f.Create())
+	b.WithOffset(&Offset{
+		RoutingNumber: "121042882",
+		AccountNumber: "123456789",
+		AccountType:   OffsetSavings,
+		Description:   "test offset",
+	})
+	require.NoError(t, b.Create())
+
+	offset := b.Entries[1]
+	offset.Addenda99 = &Addenda99{TypeCode: "99"}
+	offset.AddendaRecordIndicator = 1
+	require.NoError(t, b.build())
+	require.Len(t, b.Entries, 2)
+	require.NotNil(t, b.Entries[1].Addenda99)
+	require.Equal(t, 3, b.Control.EntryAddendaCount)
+}
+
+func TestBatch__upsertOffsetsRejectsDroppedAddenda(t *testing.T) {
+	f := mockFilePPD(t)
+	b, ok := f.Batches[0].(*BatchPPD)
+	require.True(t, ok)
+
+	b.Header.ServiceClassCode = MixedDebitsAndCredits
+	b.Entries[0].TransactionCode = CheckingCredit
+	require.NoError(t, f.Create())
+	b.WithOffset(&Offset{
+		RoutingNumber: "121042882",
+		AccountNumber: "123456789",
+		AccountType:   OffsetSavings,
+		Description:   "test offset",
+	})
+	require.NoError(t, b.Create())
+
+	offset := b.Entries[1]
+	addenda := NewAddenda05()
+	addenda.PaymentRelatedInformation = "offset note"
+	offset.AddAddenda05(addenda)
+	offset.AddendaRecordIndicator = 1
+
+	// All entries are now debits, so the rebuild has no debit offset to carry the note.
+	b.Entries[0].TransactionCode = CheckingDebit
+	err := b.Create()
+	require.ErrorContains(t, err, "cannot preserve addenda without a matching debit offset")
+	require.Len(t, b.Entries, 2)
+	require.Len(t, b.Entries[1].Addenda05, 1)
+	require.Equal(t, "offset note", b.Entries[1].Addenda05[0].PaymentRelatedInformation)
+}
+
+func TestBatch__upsertOffsetsRejectsChangedDestination(t *testing.T) {
+	f := mockFilePPD(t)
+	b, ok := f.Batches[0].(*BatchPPD)
+	require.True(t, ok)
+
+	b.Header.ServiceClassCode = MixedDebitsAndCredits
+	b.Entries[0].TransactionCode = CheckingCredit
+	require.NoError(t, f.Create())
+	b.WithOffset(&Offset{
+		RoutingNumber: "121042882",
+		AccountNumber: "123456789",
+		AccountType:   OffsetSavings,
+		Description:   "test offset",
+	})
+	require.NoError(t, b.Create())
+
+	offset := b.Entries[1]
+	addenda := NewAddenda05()
+	addenda.PaymentRelatedInformation = "offset note"
+	offset.AddAddenda05(addenda)
+	offset.AddendaRecordIndicator = 1
+
+	b.offset.AccountNumber = "987654321"
+	err := b.Create()
+	require.ErrorContains(t, err, "cannot preserve addenda for a changed offset account")
+	require.Len(t, b.Entries, 2)
+	require.Len(t, b.Entries[1].Addenda05, 1)
+}
+
 func TestBatch__upsertOffsetsErr(t *testing.T) {
 	f := mockFilePPD(t)
 	b, ok := f.Batches[0].(*BatchPPD)
