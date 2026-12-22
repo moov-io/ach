@@ -198,8 +198,14 @@ func (ed *ADVEntryDetail) Validate() error {
 	if err := ed.fieldInclusion(); err != nil {
 		return err
 	}
-	if err := ed.isTransactionCode(ed.TransactionCode); err != nil {
-		return fieldError("TransactionCode", err, strconv.Itoa(ed.TransactionCode))
+	if ed.validateOpts != nil && ed.validateOpts.CheckTransactionCode != nil {
+		if err := ed.validateOpts.CheckTransactionCode(ed.TransactionCode); err != nil {
+			return fieldError("TransactionCode", err, strconv.Itoa(ed.TransactionCode))
+		}
+	} else {
+		if err := ed.isTransactionCode(ed.TransactionCode); err != nil {
+			return fieldError("TransactionCode", err, strconv.Itoa(ed.TransactionCode))
+		}
 	}
 	if ed.Amount < 0 {
 		return fieldError("Amount", ErrNegativeAmount, ed.Amount)
@@ -224,15 +230,17 @@ func (ed *ADVEntryDetail) Validate() error {
 			return fieldError("ACHOperatorRoutingNumber", err, ed.ACHOperatorRoutingNumber)
 		}
 	}
-	calculated := CalculateCheckDigit(ed.RDFIIdentificationField())
+	if ed.validateOpts == nil || !ed.validateOpts.AllowInvalidCheckDigit {
+		calculated := CalculateCheckDigit(ed.RDFIIdentificationField())
 
-	edCheckDigit, err := strconv.Atoi(ed.CheckDigit)
-	if err != nil {
-		return fieldError("CheckDigit", err, ed.CheckDigit)
-	}
+		edCheckDigit, err := strconv.Atoi(ed.CheckDigit)
+		if err != nil {
+			return fieldError("CheckDigit", err, ed.CheckDigit)
+		}
 
-	if calculated != edCheckDigit {
-		return fieldError("RDFIIdentification", NewErrValidCheckDigit(calculated), ed.CheckDigit)
+		if calculated != edCheckDigit {
+			return fieldError("RDFIIdentification", NewErrValidCheckDigit(calculated), ed.CheckDigit)
+		}
 	}
 	return nil
 }

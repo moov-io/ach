@@ -19,6 +19,7 @@ package ach
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -378,6 +379,27 @@ func TestADVEntryDetailAmountOverflow(t *testing.T) {
 	require.ErrorContains(t, ed.Validate(), "Amount 1234567890123 does not match formatted value 234567890123")
 }
 
+func TestADVEntryDetail__CheckTransactionCode(t *testing.T) {
+	ed := mockADVEntryDetail()
+	ed.TransactionCode = 78
+	ed.SetValidation(&ValidateOpts{
+		CheckTransactionCode: func(code int) error {
+			if code == 78 {
+				return nil
+			}
+			return fmt.Errorf("unexpected TransactionCode: %d", code)
+		},
+	})
+	require.NoError(t, ed.Validate())
+
+	ed.TransactionCode = CreditForDebitsOriginated
+	require.ErrorContains(t, ed.Validate(), "unexpected TransactionCode: 81")
+
+	plain := mockADVEntryDetail()
+	plain.TransactionCode = 78
+	require.Error(t, plain.Validate())
+}
+
 func TestADVEntryDetailInvalidCheckDigit(t *testing.T) {
 	// Routing prefix whose calculated check digit is 0 would previously accept
 	// empty or non-numeric CheckDigit values because strconv.Atoi's error was ignored.
@@ -400,4 +422,25 @@ func TestADVEntryDetailInvalidCheckDigit(t *testing.T) {
 			require.True(t, base.Match(err, &strconv.NumError{}), "expected *strconv.NumError, got %T: %v", err, err)
 		})
 	}
+}
+
+func TestADVEntryDetail__InvalidCheckDigitAllowedWithOpt(t *testing.T) {
+	ed := mockADVEntryDetail()
+	ed.SetValidation(&ValidateOpts{
+		AllowInvalidCheckDigit: true,
+	})
+	ed.CheckDigit = "6"
+	require.NoError(t, ed.Validate())
+}
+
+func TestADVEntryDetail__InvalidCheckDigitNotAllowedWithoutOpt(t *testing.T) {
+	ed := mockADVEntryDetail()
+	ed.SetValidation(&ValidateOpts{
+		AllowInvalidCheckDigit: false,
+	})
+	ed.CheckDigit = "6"
+	require.Error(t, ed.Validate())
+
+	ed.SetValidation(nil)
+	require.Error(t, ed.Validate())
 }

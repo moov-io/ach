@@ -285,14 +285,16 @@ func (iatEd *IATEntryDetail) Validate() error {
 		}
 	}
 	// CheckDigit calculations
-	calculated := CalculateCheckDigit(iatEd.RDFIIdentificationField())
+	if iatEd.validateOpts == nil || !iatEd.validateOpts.AllowInvalidCheckDigit {
+		calculated := CalculateCheckDigit(iatEd.RDFIIdentificationField())
 
-	edCheckDigit, err := strconv.Atoi(iatEd.CheckDigit)
-	if err != nil {
-		return fieldError("CheckDigit", err, iatEd.CheckDigit)
-	}
-	if calculated != edCheckDigit {
-		return fieldError("RDFIIdentification", NewErrValidCheckDigit(calculated), iatEd.CheckDigit)
+		edCheckDigit, err := strconv.Atoi(iatEd.CheckDigit)
+		if err != nil {
+			return fieldError("CheckDigit", err, iatEd.CheckDigit)
+		}
+		if calculated != edCheckDigit {
+			return fieldError("RDFIIdentification", NewErrValidCheckDigit(calculated), iatEd.CheckDigit)
+		}
 	}
 	return nil
 }

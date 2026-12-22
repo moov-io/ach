@@ -153,10 +153,18 @@ func main() {
 		}
 		fmt.Printf("Fixed file: %s\n", newpath)
 
-	case *flagReformat != "" && len(args) == 1:
+	case *flagReformat != "":
+		if len(args) != 1 {
+			fmt.Printf("ERROR: -reformat requires exactly one file, found %d\n", len(args))
+			os.Exit(1)
+		}
 		// The reformatted file carries every value in full, so don't let it pass as masked.
 		if maskOptions() != (mask.Options{}) {
 			fmt.Println("ERROR: -reformat cannot be combined with -mask flags")
+			os.Exit(1)
+		}
+		if *flagMerge || *flagFlatten {
+			fmt.Println("ERROR: -reformat cannot be combined with -merge or -flatten")
 			os.Exit(1)
 		}
 		exitOnError(reformat(*flagReformat, args[0], validateOpts))

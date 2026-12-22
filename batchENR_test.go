@@ -19,6 +19,7 @@ package ach
 
 import (
 	"testing"
+	"unicode/utf8"
 
 	"github.com/moov-io/base"
 	"github.com/stretchr/testify/require"
@@ -368,6 +369,88 @@ func TestBatchENR__PaymentInformation(t *testing.T) {
 		require.Equal(t, expected, parsed)
 		require.Equal(t, input, parsed.String())
 	})
+}
+
+func TestBatchENR__PaymentInformationBusinessUTF8(t *testing.T) {
+	tests := []struct {
+		name     string
+		info     ENRPaymentInformation
+		expected string
+	}{
+		{
+			name: "multibyte runes straddling the first field boundary",
+			info: ENRPaymentInformation{
+				TransactionCode:            27,
+				RDFIIdentification:         "12200004",
+				CheckDigit:                 "3",
+				DFIAccountNumber:           "987654321123",
+				IndividualIdentification:   "876543210",
+				IndividualName:             "Müller & Söhnè GmbH",
+				EnrolleeClassificationCode: "B",
+			},
+			expected: `27*12200004*3*987654321123*876543210*Müller & Söhnè*GmbH*B\`,
+		},
+		{
+			name: "multibyte rune is the fifteenth character",
+			info: ENRPaymentInformation{
+				TransactionCode:            27,
+				RDFIIdentification:         "12200004",
+				CheckDigit:                 "3",
+				DFIAccountNumber:           "987654321123",
+				IndividualIdentification:   "876543210",
+				IndividualName:             "ABCDEFGHIJKLMNüXYZ",
+				EnrolleeClassificationCode: "B",
+			},
+			expected: `27*12200004*3*987654321123*876543210*ABCDEFGHIJKLMNü*XYZ*B\`,
+		},
+		{
+			name: "second field truncated to seven runes",
+			info: ENRPaymentInformation{
+				TransactionCode:            27,
+				RDFIIdentification:         "12200004",
+				CheckDigit:                 "3",
+				DFIAccountNumber:           "987654321123",
+				IndividualIdentification:   "876543210",
+				IndividualName:             "Müller & Söhnè GmbH International",
+				EnrolleeClassificationCode: "B",
+			},
+			expected: `27*12200004*3*987654321123*876543210*Müller & Söhnè*GmbH In*B\`,
+		},
+		{
+			name: "short multibyte name stays in one field",
+			info: ENRPaymentInformation{
+				TransactionCode:            27,
+				RDFIIdentification:         "12200004",
+				CheckDigit:                 "3",
+				DFIAccountNumber:           "987654321123",
+				IndividualIdentification:   "876543210",
+				IndividualName:             "Müller GmbH",
+				EnrolleeClassificationCode: "B",
+			},
+			expected: `27*12200004*3*987654321123*876543210*Müller GmbH**B\`,
+		},
+		{
+			name: "lowercase classification code",
+			info: ENRPaymentInformation{
+				TransactionCode:            27,
+				RDFIIdentification:         "12200004",
+				CheckDigit:                 "3",
+				DFIAccountNumber:           "987654321123",
+				IndividualIdentification:   "876543210",
+				IndividualName:             "ABCDEFGHIJKLMNüXYZ",
+				EnrolleeClassificationCode: "b",
+			},
+			expected: `27*12200004*3*987654321123*876543210*ABCDEFGHIJKLMNü*XYZ*b\`,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.info.String()
+			require.True(t, utf8.ValidString(got), "invalid UTF-8 in %q", got)
+			require.Equal(t, tc.expected, got)
+		})
+	}
 }
 
 // TestBatchENRValidTranCodeForServiceClassCode validates a transactionCode based on ServiceClassCode

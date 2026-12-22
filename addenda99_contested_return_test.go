@@ -170,6 +170,13 @@ func TestAddenda99__SetContestedAddendaInformation(t *testing.T) {
 	require.Equal(t, "67", contested.DishonoredReturnReasonCode)
 }
 
+func TestAddenda99__SetContestedAddendaInformationPrefixedCodes(t *testing.T) {
+	addenda99 := NewAddenda99()
+	addenda99.SetContestedAddendaInformation("164", "779999990000301", "165", "R01", "889999990000301", "166", "R67")
+
+	require.Equal(t, "1647799999900003011650188999999000030116667 ", addenda99.AddendaInformation)
+}
+
 // TestAddenda99Contested__StringRoundTrip checks that String writes the
 // Original Settlement Date and the Return Settlement Date in their own positions.
 func TestAddenda99Contested__StringRoundTrip(t *testing.T) {

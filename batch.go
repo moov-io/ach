@@ -364,6 +364,9 @@ func (batch *Batch) SetValidation(opts *ValidateOpts) {
 	if batch.Control != nil {
 		batch.Control.SetValidation(opts)
 	}
+	if batch.ADVControl != nil {
+		batch.ADVControl.SetValidation(opts)
+	}
 }
 
 // verify checks basic valid NACHA batch rules. Assumes properly parsed records. This does not mean it is a valid batch as validity is tied to each batch type
