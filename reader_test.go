@@ -2190,6 +2190,97 @@ func TestReader__morphingMultibyte(t *testing.T) {
 	})
 }
 
+func TestReader__dispatchMultibyte(t *testing.T) {
+	linesOf := func(t *testing.T, file *File) []string {
+		var buf bytes.Buffer
+		w := NewWriter(&buf)
+		w.BypassValidation = true
+		require.NoError(t, w.Write(file))
+		return strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
+	}
+	read := func(lines []string) (File, error) {
+		r := NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n"))
+		r.SetValidation(&ValidateOpts{AllowSpecialCharacters: true})
+		return r.Read()
+	}
+
+	t.Run("domestic batch header with multibyte CompanyName", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Batches[0].GetHeader().CompanyName = "eee"
+		file.Batches[0].GetHeader().CompanyIdentification = "1234567IAT"
+		file.Batches[0].GetControl().CompanyIdentification = "1234567IAT"
+
+		lines := linesOf(t, file)
+		lines[1] = strings.Replace(lines[1], "eee", "ééé", 1)
+		require.Equal(t, RecordLength, utf8.RuneCountInString(lines[1]))
+		require.Greater(t, len(lines[1]), RecordLength)
+
+		got, err := read(lines)
+		require.NoError(t, err)
+		require.Len(t, got.Batches, 1)
+		require.Empty(t, got.IATBatches)
+		require.Equal(t, PPD, got.Batches[0].GetHeader().StandardEntryClassCode)
+		require.Equal(t, "ééé", got.Batches[0].GetHeader().CompanyName)
+	})
+
+	t.Run("IAT batch header with multibyte characters before the SEC code", func(t *testing.T) {
+		file := mockFilePPD(t)
+		iatBatch := mockIATBatch(t)
+		file.Batches = nil
+		file.AddIATBatch(iatBatch)
+		require.NoError(t, file.Create())
+
+		lines := linesOf(t, file)
+		lines[1] = strings.Replace(lines[1], "5220    ", "5220éééé", 1)
+		require.Greater(t, len(lines[1]), RecordLength)
+		require.Contains(t, lines[1], "éééé")
+
+		got, err := read(lines)
+		require.NoError(t, err)
+		require.Len(t, got.IATBatches, 1)
+		require.Empty(t, got.Batches)
+		require.Equal(t, IAT, got.IATBatches[0].Header.StandardEntryClassCode)
+	})
+
+	t.Run("IATCOR batch header with multibyte characters before the SEC code", func(t *testing.T) {
+		file := mockFilePPD(t)
+		iatBatch := mockIATBatch(t)
+		iatBatch.Header.IATIndicator = IATCOR
+		file.Batches = nil
+		file.AddIATBatch(iatBatch)
+		require.NoError(t, file.Create())
+
+		lines := linesOf(t, file)
+		// Put multibyte characters in the foreign exchange reference (positions 24-38)
+		// and change the SEC code so that only the IATCOR indicator selects the IAT parser.
+		runes := []rune(lines[1])
+		copy(runes[23:26], []rune("ééé"))
+		copy(runes[50:53], []rune("PPD"))
+		lines[1] = string(runes)
+		require.Equal(t, IATCOR, strings.TrimSpace(string(runes[4:20])))
+
+		got, err := read(lines)
+		require.NoError(t, err)
+		require.Len(t, got.IATBatches, 1)
+		require.Empty(t, got.Batches)
+	})
+}
+
+func TestEntryDetail__subfieldsMultibyte(t *testing.T) {
+	ed := NewEntryDetail()
+	ed.IndividualName = "É123Company Name Here"
+	require.Equal(t, "É123", ed.CATXAddendaRecordsField())
+	require.Equal(t, "Company Name Here", ed.CATXReceivingCompanyField())
+
+	ed.IndividualName = "Müller Research Number"
+	require.Equal(t, "Müller", ed.ProcessControlField())
+	require.Equal(t, "Research Number", ed.ItemResearchNumber())
+
+	ed.IdentificationNumber = "É12345678City ST"
+	require.Equal(t, "É12345678", ed.POPCheckSerialNumberField())
+	require.Equal(t, "City", ed.POPTerminalCityField())
+}
+
 func TestReader_explicit_contenttype(t *testing.T) {
 	// weird character appears past the first 1024 bytes of the file, so encoding detection fails
 	path := filepath.Join("test", "testdata", "extended-ascii.ach")
@@ -2474,7 +2565,25 @@ func TestReadRunes(t *testing.T) {
 			input:    `¦¢¬±ãèñ`,
 			start:    2,
 			length:   4,
-			expected: `¢¬±ã`,
+			expected: `¬±ãè`,
+		},
+		{
+			input:    "É123Company",
+			start:    4,
+			length:   18,
+			expected: "Company",
+		},
+		{
+			input:    "Müller GmbH International",
+			start:    6,
+			length:   16,
+			expected: " GmbH Internatio",
+		},
+		{
+			input:    "日本ABC",
+			start:    2,
+			length:   3,
+			expected: "ABC",
 		},
 	}
 	for _, tc := range cases {
