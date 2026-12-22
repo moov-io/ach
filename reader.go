@@ -309,9 +309,10 @@ func (r *Reader) Read() (File, error) {
 func readRunes(start, length int, input string) string {
 	var buf bytes.Buffer
 
-	var added int
-	for idx, r := range input {
-		if idx < start {
+	var pos, added int
+	for _, r := range input {
+		if pos < start {
+			pos++
 			continue
 		}
 		if added >= length {
@@ -323,6 +324,15 @@ func readRunes(start, length int, input string) string {
 	}
 
 	return buf.String()
+}
+
+// runeSlice returns the characters of s from rune position start up to, but not
+// including, rune position end. Positions count characters, not bytes, so
+// multibyte characters before start do not shift the result. The caller must
+// make sure that 0 <= start <= end and that end is not greater than the number
+// of characters in s.
+func runeSlice(s string, start, end int) string {
+	return string([]rune(s)[start:end])
 }
 
 func blankLine(line string) bool {
@@ -376,14 +386,19 @@ func (r *Reader) readLine(line string) error {
 }
 
 func trimSpacesFromLongLine(s string) string {
-	return strings.TrimSuffix(s[:lineLength], " ")
+	runes := []rune(s)
+	if len(runes) > lineLength {
+		runes = runes[:lineLength]
+	}
+	return strings.TrimSuffix(string(runes), " ")
 }
 
 func rightPadShortLine(s string) (string, error) {
-	if n := len(s); n > RecordLength {
+	n := utf8.RuneCountInString(s)
+	if n > RecordLength {
 		return s, NewRecordWrongLengthErr(n)
 	}
-	return s + strings.Repeat(" ", lineLength-len(s)), nil
+	return s + strings.Repeat(" ", lineLength-n), nil
 }
 
 func (r *Reader) processFixedWidthFile(line string) error {
@@ -411,7 +426,7 @@ func (r *Reader) processFixedWidthFile(line string) error {
 
 func (r *Reader) parseLine() error {
 	// Break once we encounter padding records
-	if r.line[:2] == "99" {
+	if runeSlice(r.line, 0, 2) == "99" {
 		return nil
 	}
 	// Reject everything after a FileControl is found
@@ -420,7 +435,7 @@ func (r *Reader) parseLine() error {
 	}
 
 	// Parse the line
-	switch r.line[:1] {
+	switch runeSlice(r.line, 0, 1) {
 	case fileHeaderPos:
 		if err := r.parseFileHeader(); err != nil {
 			return err
@@ -483,14 +498,14 @@ func (r *Reader) parseLine() error {
 			return err
 		}
 	default:
-		return NewErrUnknownRecordType(r.line[:1])
+		return NewErrUnknownRecordType(runeSlice(r.line, 0, 1))
 	}
 	return nil
 }
 
 // parseBH parses determines whether to parse an IATBatchHeader or BatchHeader
 func (r *Reader) parseBH() error {
-	if r.line[50:53] == IAT || strings.TrimSpace(r.line[04:20]) == IATCOR {
+	if runeSlice(r.line, 50, 53) == IAT || strings.TrimSpace(runeSlice(r.line, 4, 20)) == IATCOR {
 		if err := r.parseIATBatchHeader(); err != nil {
 			return err
 		}
@@ -620,7 +635,7 @@ func (r *Reader) parseAddenda() error {
 		entry := r.currentBatch.GetEntries()[entryIndex]
 
 		if entry.AddendaRecordIndicator == 1 {
-			switch r.line[1:3] {
+			switch runeSlice(r.line, 1, 3) {
 			case "02":
 				addenda02 := NewAddenda02()
 				addenda02.SetValidation(r.File.validateOpts)
@@ -643,7 +658,7 @@ func (r *Reader) parseAddenda() error {
 				// The Addenda98 and Addenda98Refused records have their change code in the same spot,
 				// but refused records have a different set of values.
 				switch {
-				case IsRefusedChangeCode(r.line[3:6]):
+				case IsRefusedChangeCode(runeSlice(r.line, 3, 6)):
 					addenda98Refused := NewAddenda98Refused()
 					addenda98Refused.Parse(r.line)
 					addenda98Refused.LineNumber = r.lineNum
@@ -667,7 +682,7 @@ func (r *Reader) parseAddenda() error {
 				// Addenda99, Addenda99Dishonored, Addenda99Contested records both have their code
 				// in the same spot, so we need to determine which to parse by the value.
 				switch {
-				case IsDishonoredReturnCode(r.line[3:6]):
+				case IsDishonoredReturnCode(runeSlice(r.line, 3, 6)):
 					addenda99Dishonored := NewAddenda99Dishonored()
 					addenda99Dishonored.Parse(r.line)
 					addenda99Dishonored.LineNumber = r.lineNum
@@ -678,7 +693,7 @@ func (r *Reader) parseAddenda() error {
 					r.currentBatch.GetEntries()[entryIndex].Addenda99Dishonored = addenda99Dishonored
 					r.currentBatch.GetEntries()[entryIndex].Category = CategoryDishonoredReturn
 
-				case IsContestedReturnCode(r.line[3:6]):
+				case IsContestedReturnCode(runeSlice(r.line, 3, 6)):
 					addenda99Contested := NewAddenda99Contested()
 					addenda99Contested.Parse(r.line)
 					addenda99Contested.LineNumber = r.lineNum
@@ -870,7 +885,7 @@ func (r *Reader) parseIATAddenda() error {
 }
 
 func (r *Reader) switchIATAddenda(entryIndex int) error {
-	switch r.line[1:3] {
+	switch runeSlice(r.line, 1, 3) {
 	// IAT mandatory and optional Addenda
 	case "10", "11", "12", "13", "14", "15", "16", "17", "18":
 		err := r.mandatoryOptionalIATAddenda(entryIndex)
@@ -896,7 +911,7 @@ func (r *Reader) switchIATAddenda(entryIndex int) error {
 // mandatoryOptionalIATAddenda parses and validates mandatory IAT addenda records: Addenda10,
 // Addenda11, Addenda12, Addenda13, Addenda14, Addenda15, Addenda16, Addenda17, Addenda18
 func (r *Reader) mandatoryOptionalIATAddenda(entryIndex int) error {
-	switch r.line[1:3] {
+	switch runeSlice(r.line, 1, 3) {
 	case "10":
 		addenda10 := NewAddenda10()
 		addenda10.SetValidation(r.File.validateOpts)

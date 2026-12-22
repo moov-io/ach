@@ -28,6 +28,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/moov-io/base"
 	"github.com/stretchr/testify/require"
@@ -2120,6 +2121,166 @@ func TestReader__morphing(t *testing.T) {
 	}
 }
 
+func TestReader__morphingMultibyte(t *testing.T) {
+	t.Run("trimSpacesFromLongLine preserves multibyte runes", func(t *testing.T) {
+		// Multibyte rune at the start: 94 runes (95 bytes) + trailing spaces.
+		want := "é" + strings.Repeat("a", 93)
+		out := trimSpacesFromLongLine(want + "    ")
+		require.Equal(t, want, out)
+		require.Equal(t, RecordLength, utf8.RuneCountInString(out))
+		require.True(t, utf8.ValidString(out))
+
+		// Multibyte rune straddling byte index 94: 93 ASCII + 'é' (bytes 93..94) + spaces.
+		wantEnd := strings.Repeat("a", 93) + "é"
+		outEnd := trimSpacesFromLongLine(wantEnd + "    ")
+		require.Equal(t, wantEnd, outEnd)
+		require.Equal(t, RecordLength, utf8.RuneCountInString(outEnd))
+		require.True(t, utf8.ValidString(outEnd))
+	})
+
+	t.Run("rightPadShortLine counts runes not bytes", func(t *testing.T) {
+		// 93 runes but 95 bytes: must pad with 1 space instead of failing length check.
+		shortOverBytes := "éé" + strings.Repeat("a", 91)
+		out, err := rightPadShortLine(shortOverBytes)
+		require.NoError(t, err)
+		require.Equal(t, shortOverBytes+" ", out)
+		require.Equal(t, RecordLength, utf8.RuneCountInString(out))
+
+		// 90 runes, 92 bytes: must pad with 4 spaces (not 2).
+		shortUnderBytes := "éé" + strings.Repeat("a", 88)
+		out, err = rightPadShortLine(shortUnderBytes)
+		require.NoError(t, err)
+		require.Equal(t, shortUnderBytes+"    ", out)
+		require.Equal(t, RecordLength, utf8.RuneCountInString(out))
+
+		// 95 runes with multibyte: must still return length error.
+		tooLong := "é" + strings.Repeat("a", 94)
+		_, err = rightPadShortLine(tooLong)
+		require.Error(t, err)
+	})
+
+	t.Run("Reader.Read handles short and long multibyte lines", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Header.ImmediateDestinationName = "Banco Central Espana"
+		file.Batches[0].GetEntries()[0].IndividualName = "Jose Garcia"
+		var buf bytes.Buffer
+		require.NoError(t, NewWriter(&buf).Write(file))
+
+		lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
+
+		// Replace ASCII with multibyte UTF-8 in FileHeader (line 0) and trim 1 trailing space
+		// so the line has 93 runes (<94) but 95 bytes (>94).
+		lines[0] = strings.Replace(lines[0], "Banco Central Espana", "Bancó Central España", 1)
+		lines[0] = strings.TrimSuffix(lines[0], " ")
+		require.Equal(t, 93, utf8.RuneCountInString(lines[0]))
+		require.Equal(t, 95, len(lines[0]))
+
+		// Replace ASCII with multibyte UTF-8 in EntryDetail (line 2) and add trailing spaces
+		// so the line is >94 runes and exercises trimSpacesFromLongLine.
+		lines[2] = strings.Replace(lines[2], "Jose Garcia", "José García", 1) + "    "
+		require.Equal(t, 98, utf8.RuneCountInString(lines[2]))
+
+		input := strings.Join(lines, "\n") + "\n"
+		r := NewReader(strings.NewReader(input))
+		r.SetValidation(&ValidateOpts{AllowSpecialCharacters: true})
+		got, err := r.Read()
+		require.NoError(t, err)
+		require.Equal(t, "Bancó Central España", got.Header.ImmediateDestinationName)
+		require.Equal(t, "José García", strings.TrimSpace(got.Batches[0].GetEntries()[0].IndividualName))
+	})
+}
+
+func TestReader__dispatchMultibyte(t *testing.T) {
+	linesOf := func(t *testing.T, file *File) []string {
+		var buf bytes.Buffer
+		w := NewWriter(&buf)
+		w.BypassValidation = true
+		require.NoError(t, w.Write(file))
+		return strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
+	}
+	read := func(lines []string) (File, error) {
+		r := NewReader(strings.NewReader(strings.Join(lines, "\n") + "\n"))
+		r.SetValidation(&ValidateOpts{AllowSpecialCharacters: true})
+		return r.Read()
+	}
+
+	t.Run("domestic batch header with multibyte CompanyName", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Batches[0].GetHeader().CompanyName = "eee"
+		file.Batches[0].GetHeader().CompanyIdentification = "1234567IAT"
+		file.Batches[0].GetControl().CompanyIdentification = "1234567IAT"
+
+		lines := linesOf(t, file)
+		lines[1] = strings.Replace(lines[1], "eee", "ééé", 1)
+		require.Equal(t, RecordLength, utf8.RuneCountInString(lines[1]))
+		require.Greater(t, len(lines[1]), RecordLength)
+
+		got, err := read(lines)
+		require.NoError(t, err)
+		require.Len(t, got.Batches, 1)
+		require.Empty(t, got.IATBatches)
+		require.Equal(t, PPD, got.Batches[0].GetHeader().StandardEntryClassCode)
+		require.Equal(t, "ééé", got.Batches[0].GetHeader().CompanyName)
+	})
+
+	t.Run("IAT batch header with multibyte characters before the SEC code", func(t *testing.T) {
+		file := mockFilePPD(t)
+		iatBatch := mockIATBatch(t)
+		file.Batches = nil
+		file.AddIATBatch(iatBatch)
+		require.NoError(t, file.Create())
+
+		lines := linesOf(t, file)
+		lines[1] = strings.Replace(lines[1], "5220    ", "5220éééé", 1)
+		require.Greater(t, len(lines[1]), RecordLength)
+		require.Contains(t, lines[1], "éééé")
+
+		got, err := read(lines)
+		require.NoError(t, err)
+		require.Len(t, got.IATBatches, 1)
+		require.Empty(t, got.Batches)
+		require.Equal(t, IAT, got.IATBatches[0].Header.StandardEntryClassCode)
+	})
+
+	t.Run("IATCOR batch header with multibyte characters before the SEC code", func(t *testing.T) {
+		file := mockFilePPD(t)
+		iatBatch := mockIATBatch(t)
+		iatBatch.Header.IATIndicator = IATCOR
+		file.Batches = nil
+		file.AddIATBatch(iatBatch)
+		require.NoError(t, file.Create())
+
+		lines := linesOf(t, file)
+		// Put multibyte characters in the foreign exchange reference (positions 24-38)
+		// and change the SEC code so that only the IATCOR indicator selects the IAT parser.
+		runes := []rune(lines[1])
+		copy(runes[23:26], []rune("ééé"))
+		copy(runes[50:53], []rune("PPD"))
+		lines[1] = string(runes)
+		require.Equal(t, IATCOR, strings.TrimSpace(string(runes[4:20])))
+
+		got, err := read(lines)
+		require.NoError(t, err)
+		require.Len(t, got.IATBatches, 1)
+		require.Empty(t, got.Batches)
+	})
+}
+
+func TestEntryDetail__subfieldsMultibyte(t *testing.T) {
+	ed := NewEntryDetail()
+	ed.IndividualName = "É123Company Name Here"
+	require.Equal(t, "É123", ed.CATXAddendaRecordsField())
+	require.Equal(t, "Company Name Here", ed.CATXReceivingCompanyField())
+
+	ed.IndividualName = "Müller Research Number"
+	require.Equal(t, "Müller", ed.ProcessControlField())
+	require.Equal(t, "Research Number", ed.ItemResearchNumber())
+
+	ed.IdentificationNumber = "É12345678City ST"
+	require.Equal(t, "É12345678", ed.POPCheckSerialNumberField())
+	require.Equal(t, "City", ed.POPTerminalCityField())
+}
+
 func TestReader_explicit_contenttype(t *testing.T) {
 	// weird character appears past the first 1024 bytes of the file, so encoding detection fails
 	path := filepath.Join("test", "testdata", "extended-ascii.ach")
@@ -2404,7 +2565,25 @@ func TestReadRunes(t *testing.T) {
 			input:    `¦¢¬±ãèñ`,
 			start:    2,
 			length:   4,
-			expected: `¢¬±ã`,
+			expected: `¬±ãè`,
+		},
+		{
+			input:    "É123Company",
+			start:    4,
+			length:   18,
+			expected: "Company",
+		},
+		{
+			input:    "Müller GmbH International",
+			start:    6,
+			length:   16,
+			expected: " GmbH Internatio",
+		},
+		{
+			input:    "日本ABC",
+			start:    2,
+			length:   3,
+			expected: "ABC",
 		},
 	}
 	for _, tc := range cases {
