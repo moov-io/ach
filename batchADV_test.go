@@ -248,11 +248,15 @@ func TestBatchADV_CheckTransactionCode(t *testing.T) {
 	require.Len(t, invalid, 1)
 	require.ErrorContains(t, invalid[0].Error, "rejected code 81")
 
-	// A hook set on the batch covers entries that do not carry their own.
+	// A hook set only on the batch is not consulted. InvalidEntries uses the
+	// entry's own opts, and Validate still rejects the code in entry.Validate.
 	batchOnly := mockBatchADV(t)
 	batchOnly.GetADVEntries()[0].TransactionCode = 78
 	batchOnly.SetValidation(&ValidateOpts{CheckTransactionCode: accept78})
-	require.Empty(t, batchOnly.InvalidEntries())
+	invalid = batchOnly.InvalidEntries()
+	require.Len(t, invalid, 1)
+	require.ErrorIs(t, invalid[0].Error, ErrBatchTransactionCode)
+	require.ErrorContains(t, batchOnly.Validate(), "batch #1 (ADV) FieldError TransactionCode 78 is an invalid Transaction Code")
 
 	// Without the hook, a non-ADV code is still rejected.
 	plain := mockBatchADV(t)
