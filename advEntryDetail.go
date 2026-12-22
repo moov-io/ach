@@ -224,15 +224,17 @@ func (ed *ADVEntryDetail) Validate() error {
 			return fieldError("ACHOperatorRoutingNumber", err, ed.ACHOperatorRoutingNumber)
 		}
 	}
-	calculated := CalculateCheckDigit(ed.RDFIIdentificationField())
+	if ed.validateOpts == nil || !ed.validateOpts.AllowInvalidCheckDigit {
+		calculated := CalculateCheckDigit(ed.RDFIIdentificationField())
 
-	edCheckDigit, err := strconv.Atoi(ed.CheckDigit)
-	if err != nil {
-		return fieldError("CheckDigit", err, ed.CheckDigit)
-	}
+		edCheckDigit, err := strconv.Atoi(ed.CheckDigit)
+		if err != nil {
+			return fieldError("CheckDigit", err, ed.CheckDigit)
+		}
 
-	if calculated != edCheckDigit {
-		return fieldError("RDFIIdentification", NewErrValidCheckDigit(calculated), ed.CheckDigit)
+		if calculated != edCheckDigit {
+			return fieldError("RDFIIdentification", NewErrValidCheckDigit(calculated), ed.CheckDigit)
+		}
 	}
 	return nil
 }

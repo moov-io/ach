@@ -401,3 +401,24 @@ func TestADVEntryDetailInvalidCheckDigit(t *testing.T) {
 		})
 	}
 }
+
+func TestADVEntryDetail__InvalidCheckDigitAllowedWithOpt(t *testing.T) {
+	ed := mockADVEntryDetail()
+	ed.SetValidation(&ValidateOpts{
+		AllowInvalidCheckDigit: true,
+	})
+	ed.CheckDigit = "6"
+	require.NoError(t, ed.Validate())
+}
+
+func TestADVEntryDetail__InvalidCheckDigitNotAllowedWithoutOpt(t *testing.T) {
+	ed := mockADVEntryDetail()
+	ed.SetValidation(&ValidateOpts{
+		AllowInvalidCheckDigit: false,
+	})
+	ed.CheckDigit = "6"
+	require.Error(t, ed.Validate())
+
+	ed.SetValidation(nil)
+	require.Error(t, ed.Validate())
+}
