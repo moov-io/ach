@@ -469,6 +469,7 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 			if e == nil {
 				continue
 			}
+			e.SetValidation(f.validateOpts)
 			setADVEntryRecordType(e)
 			filteredADVEntries = append(filteredADVEntries, e)
 		}

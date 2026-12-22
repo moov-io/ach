@@ -4063,3 +4063,27 @@ func TestFileFromJSON_IATWithoutCategory(t *testing.T) {
 		})
 	}
 }
+
+func TestFileFromJSONWith__ADVValidateOpts(t *testing.T) {
+	bs, err := os.ReadFile(filepath.Join("test", "testdata", "adv-valid.json"))
+	require.NoError(t, err)
+
+	file, err := FileFromJSONWith(bs, &ValidateOpts{AllowSpecialCharacters: true})
+	require.NoError(t, err)
+	require.NotEmpty(t, file.Batches)
+
+	entries := file.Batches[0].GetADVEntries()
+	require.NotEmpty(t, entries)
+
+	entries[0].IndividualName = "Name\x01"
+	require.NoError(t, entries[0].Validate())
+}
+
+func TestBatch__SetValidationADVControl(t *testing.T) {
+	batch := mockBatchADV(t)
+	batch.SetValidation(&ValidateOpts{AllowSpecialCharacters: true})
+
+	control := batch.GetADVControl()
+	control.ACHOperatorData = "Name\x01"
+	require.NoError(t, control.Validate())
+}
