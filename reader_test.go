@@ -28,6 +28,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/moov-io/base"
 	"github.com/stretchr/testify/require"
@@ -2118,6 +2119,75 @@ func TestReader__morphing(t *testing.T) {
 	if len(out) != 95 {
 		t.Errorf("out=%q (%d)", out, len(out))
 	}
+}
+
+func TestReader__morphingMultibyte(t *testing.T) {
+	t.Run("trimSpacesFromLongLine preserves multibyte runes", func(t *testing.T) {
+		// Multibyte rune at the start: 94 runes (95 bytes) + trailing spaces.
+		want := "é" + strings.Repeat("a", 93)
+		out := trimSpacesFromLongLine(want + "    ")
+		require.Equal(t, want, out)
+		require.Equal(t, RecordLength, utf8.RuneCountInString(out))
+		require.True(t, utf8.ValidString(out))
+
+		// Multibyte rune straddling byte index 94: 93 ASCII + 'é' (bytes 93..94) + spaces.
+		wantEnd := strings.Repeat("a", 93) + "é"
+		outEnd := trimSpacesFromLongLine(wantEnd + "    ")
+		require.Equal(t, wantEnd, outEnd)
+		require.Equal(t, RecordLength, utf8.RuneCountInString(outEnd))
+		require.True(t, utf8.ValidString(outEnd))
+	})
+
+	t.Run("rightPadShortLine counts runes not bytes", func(t *testing.T) {
+		// 93 runes but 95 bytes: must pad with 1 space instead of failing length check.
+		shortOverBytes := "éé" + strings.Repeat("a", 91)
+		out, err := rightPadShortLine(shortOverBytes)
+		require.NoError(t, err)
+		require.Equal(t, shortOverBytes+" ", out)
+		require.Equal(t, RecordLength, utf8.RuneCountInString(out))
+
+		// 90 runes, 92 bytes: must pad with 4 spaces (not 2).
+		shortUnderBytes := "éé" + strings.Repeat("a", 88)
+		out, err = rightPadShortLine(shortUnderBytes)
+		require.NoError(t, err)
+		require.Equal(t, shortUnderBytes+"    ", out)
+		require.Equal(t, RecordLength, utf8.RuneCountInString(out))
+
+		// 95 runes with multibyte: must still return length error.
+		tooLong := "é" + strings.Repeat("a", 94)
+		_, err = rightPadShortLine(tooLong)
+		require.Error(t, err)
+	})
+
+	t.Run("Reader.Read handles short and long multibyte lines", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Header.ImmediateDestinationName = "Banco Central Espana"
+		file.Batches[0].GetEntries()[0].IndividualName = "Jose Garcia"
+		var buf bytes.Buffer
+		require.NoError(t, NewWriter(&buf).Write(file))
+
+		lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
+
+		// Replace ASCII with multibyte UTF-8 in FileHeader (line 0) and trim 1 trailing space
+		// so the line has 93 runes (<94) but 95 bytes (>94).
+		lines[0] = strings.Replace(lines[0], "Banco Central Espana", "Bancó Central España", 1)
+		lines[0] = strings.TrimSuffix(lines[0], " ")
+		require.Equal(t, 93, utf8.RuneCountInString(lines[0]))
+		require.Equal(t, 95, len(lines[0]))
+
+		// Replace ASCII with multibyte UTF-8 in EntryDetail (line 2) and add trailing spaces
+		// so the line is >94 runes and exercises trimSpacesFromLongLine.
+		lines[2] = strings.Replace(lines[2], "Jose Garcia", "José García", 1) + "    "
+		require.Equal(t, 98, utf8.RuneCountInString(lines[2]))
+
+		input := strings.Join(lines, "\n") + "\n"
+		r := NewReader(strings.NewReader(input))
+		r.SetValidation(&ValidateOpts{AllowSpecialCharacters: true})
+		got, err := r.Read()
+		require.NoError(t, err)
+		require.Equal(t, "Bancó Central España", got.Header.ImmediateDestinationName)
+		require.Equal(t, "José García", strings.TrimSpace(got.Batches[0].GetEntries()[0].IndividualName))
+	})
 }
 
 func TestReader_explicit_contenttype(t *testing.T) {

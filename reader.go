@@ -376,14 +376,19 @@ func (r *Reader) readLine(line string) error {
 }
 
 func trimSpacesFromLongLine(s string) string {
-	return strings.TrimSuffix(s[:lineLength], " ")
+	runes := []rune(s)
+	if len(runes) > lineLength {
+		runes = runes[:lineLength]
+	}
+	return strings.TrimSuffix(string(runes), " ")
 }
 
 func rightPadShortLine(s string) (string, error) {
-	if n := len(s); n > RecordLength {
+	n := utf8.RuneCountInString(s)
+	if n > RecordLength {
 		return s, NewRecordWrongLengthErr(n)
 	}
-	return s + strings.Repeat(" ", lineLength-len(s)), nil
+	return s + strings.Repeat(" ", lineLength-n), nil
 }
 
 func (r *Reader) processFixedWidthFile(line string) error {
