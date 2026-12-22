@@ -19,6 +19,7 @@ package ach
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -226,4 +227,53 @@ func TestBatchADV_InvalidEntriesCreditSummary(t *testing.T) {
 	batch := mockBatchADV(t)
 	batch.ADVEntries[0].TransactionCode = CreditSummary
 	require.Empty(t, batch.InvalidEntries())
+}
+
+func TestBatchADV_CheckTransactionCode(t *testing.T) {
+	accept78 := func(code int) error {
+		if code == 78 {
+			return nil
+		}
+		return fmt.Errorf("rejected code %d", code)
+	}
+
+	batch := mockBatchADV(t)
+	entry := batch.GetADVEntries()[0]
+	entry.TransactionCode = 78
+	entry.SetValidation(&ValidateOpts{CheckTransactionCode: accept78})
+	require.Empty(t, batch.InvalidEntries())
+
+	entry.TransactionCode = CreditForDebitsOriginated
+	invalid := batch.InvalidEntries()
+	require.Len(t, invalid, 1)
+	require.ErrorContains(t, invalid[0].Error, "rejected code 81")
+
+	// A hook set on the batch covers entries that do not carry their own.
+	batchOnly := mockBatchADV(t)
+	batchOnly.GetADVEntries()[0].TransactionCode = 78
+	batchOnly.SetValidation(&ValidateOpts{CheckTransactionCode: accept78})
+	require.Empty(t, batchOnly.InvalidEntries())
+
+	// Without the hook, a non-ADV code is still rejected.
+	plain := mockBatchADV(t)
+	plain.GetADVEntries()[0].TransactionCode = 78
+	invalid = plain.InvalidEntries()
+	require.Len(t, invalid, 1)
+	require.ErrorIs(t, invalid[0].Error, ErrBatchTransactionCode)
+
+	// BatchADV.Validate must surface the hook. File validation calls it for each batch.
+	rejected := mockBatchADV(t)
+	rejected.GetADVEntries()[0].SetValidation(&ValidateOpts{
+		CheckTransactionCode: func(code int) error {
+			return fmt.Errorf("code %d is invalid", code)
+		},
+	})
+	require.ErrorContains(t, rejected.Validate(), "code 81 is invalid")
+
+	created := NewBatchADV(mockBatchADVHeader())
+	custom := mockADVEntryDetail()
+	custom.TransactionCode = 78
+	custom.SetValidation(&ValidateOpts{CheckTransactionCode: accept78})
+	created.AddADVEntry(custom)
+	require.NoError(t, created.Create())
 }

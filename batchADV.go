@@ -71,14 +71,27 @@ func (batch *BatchADV) InvalidEntries() []InvalidEntry {
 	var out []InvalidEntry
 	for _, entry := range batch.ADVEntries {
 		if entry.Category == CategoryForward {
-			switch entry.TransactionCode {
-			case CreditForDebitsOriginated, CreditForCreditsReceived, CreditForCreditsRejected, CreditSummary,
-				DebitForCreditsOriginated, DebitForDebitsReceived, DebitForDebitsRejectedBatches, DebitSummary:
-			default:
-				out = append(out, InvalidEntry{
-					ADVEntry: entry,
-					Error:    batch.Error("TransactionCode", ErrBatchTransactionCode, entry.TransactionCode),
-				})
+			opts := entry.validateOpts
+			if opts == nil || opts.CheckTransactionCode == nil {
+				opts = batch.validateOpts
+			}
+			if opts != nil && opts.CheckTransactionCode != nil {
+				if err := opts.CheckTransactionCode(entry.TransactionCode); err != nil {
+					out = append(out, InvalidEntry{
+						ADVEntry: entry,
+						Error:    batch.Error("TransactionCode", err, entry.TransactionCode),
+					})
+				}
+			} else {
+				switch entry.TransactionCode {
+				case CreditForDebitsOriginated, CreditForCreditsReceived, CreditForCreditsRejected, CreditSummary,
+					DebitForCreditsOriginated, DebitForDebitsReceived, DebitForDebitsRejectedBatches, DebitSummary:
+				default:
+					out = append(out, InvalidEntry{
+						ADVEntry: entry,
+						Error:    batch.Error("TransactionCode", ErrBatchTransactionCode, entry.TransactionCode),
+					})
+				}
 			}
 			if entry.Addenda99 != nil {
 				out = append(out, InvalidEntry{
