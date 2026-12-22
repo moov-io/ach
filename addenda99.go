@@ -281,6 +281,7 @@ func (Addenda99 *Addenda99) SetContestedAddendaInformation(
 ) {
 	// This record drops the "R"
 	returnReasonCode = strings.TrimPrefix(returnReasonCode, "R")
+	dishonoredReturnReasonCode = strings.TrimPrefix(dishonoredReturnReasonCode, "R")
 
 	addendaInformation := fmt.Sprintf("%s%s%s%s%s%s%s ",
 		Addenda99.alphaField(originalSettlementDate, 3),
