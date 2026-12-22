@@ -71,14 +71,26 @@ func (batch *BatchADV) InvalidEntries() []InvalidEntry {
 	var out []InvalidEntry
 	for _, entry := range batch.ADVEntries {
 		if entry.Category == CategoryForward {
-			switch entry.TransactionCode {
-			case CreditForDebitsOriginated, CreditForCreditsReceived, CreditForCreditsRejected, CreditSummary,
-				DebitForCreditsOriginated, DebitForDebitsReceived, DebitForDebitsRejectedBatches, DebitSummary:
-			default:
-				out = append(out, InvalidEntry{
-					ADVEntry: entry,
-					Error:    batch.Error("TransactionCode", ErrBatchTransactionCode, entry.TransactionCode),
-				})
+			// Only the entry's own hook applies, matching ADVEntryDetail.Validate
+			// and checkTranCodeForServiceClassCode. A hook stored only on the
+			// batch is not visible to entry.Validate, which runs first from verify.
+			if entry.validateOpts != nil && entry.validateOpts.CheckTransactionCode != nil {
+				if err := entry.validateOpts.CheckTransactionCode(entry.TransactionCode); err != nil {
+					out = append(out, InvalidEntry{
+						ADVEntry: entry,
+						Error:    batch.Error("TransactionCode", err, entry.TransactionCode),
+					})
+				}
+			} else {
+				switch entry.TransactionCode {
+				case CreditForDebitsOriginated, CreditForCreditsReceived, CreditForCreditsRejected, CreditSummary,
+					DebitForCreditsOriginated, DebitForDebitsReceived, DebitForDebitsRejectedBatches, DebitSummary:
+				default:
+					out = append(out, InvalidEntry{
+						ADVEntry: entry,
+						Error:    batch.Error("TransactionCode", ErrBatchTransactionCode, entry.TransactionCode),
+					})
+				}
 			}
 			if entry.Addenda99 != nil {
 				out = append(out, InvalidEntry{

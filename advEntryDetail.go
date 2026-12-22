@@ -198,8 +198,14 @@ func (ed *ADVEntryDetail) Validate() error {
 	if err := ed.fieldInclusion(); err != nil {
 		return err
 	}
-	if err := ed.isTransactionCode(ed.TransactionCode); err != nil {
-		return fieldError("TransactionCode", err, strconv.Itoa(ed.TransactionCode))
+	if ed.validateOpts != nil && ed.validateOpts.CheckTransactionCode != nil {
+		if err := ed.validateOpts.CheckTransactionCode(ed.TransactionCode); err != nil {
+			return fieldError("TransactionCode", err, strconv.Itoa(ed.TransactionCode))
+		}
+	} else {
+		if err := ed.isTransactionCode(ed.TransactionCode); err != nil {
+			return fieldError("TransactionCode", err, strconv.Itoa(ed.TransactionCode))
+		}
 	}
 	if ed.Amount < 0 {
 		return fieldError("Amount", ErrNegativeAmount, ed.Amount)

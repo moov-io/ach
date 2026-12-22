@@ -19,6 +19,7 @@ package ach
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -376,6 +377,27 @@ func TestADVEntryDetailAmountOverflow(t *testing.T) {
 
 	ed.Amount = 1234567890123
 	require.ErrorContains(t, ed.Validate(), "Amount 1234567890123 does not match formatted value 234567890123")
+}
+
+func TestADVEntryDetail__CheckTransactionCode(t *testing.T) {
+	ed := mockADVEntryDetail()
+	ed.TransactionCode = 78
+	ed.SetValidation(&ValidateOpts{
+		CheckTransactionCode: func(code int) error {
+			if code == 78 {
+				return nil
+			}
+			return fmt.Errorf("unexpected TransactionCode: %d", code)
+		},
+	})
+	require.NoError(t, ed.Validate())
+
+	ed.TransactionCode = CreditForDebitsOriginated
+	require.ErrorContains(t, ed.Validate(), "unexpected TransactionCode: 81")
+
+	plain := mockADVEntryDetail()
+	plain.TransactionCode = 78
+	require.Error(t, plain.Validate())
 }
 
 func TestADVEntryDetailInvalidCheckDigit(t *testing.T) {
