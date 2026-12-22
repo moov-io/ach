@@ -21,7 +21,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 )
 
 // BatchENR is a non-monetary entry that enrolls a person with an agency of the US government
@@ -177,9 +176,9 @@ func (info ENRPaymentInformation) String() string {
 		individualName = strings.TrimSpace(fmt.Sprintf("%15.15s", info.IndividualName)) + "*"
 
 		// Add on a second field if needed
-		runes := utf8.RuneCountInString(info.IndividualName)
-		if runes > 15 {
-			individualName += strings.TrimSpace(fmt.Sprintf("%7.7s", info.IndividualName[15:]))
+		runes := []rune(info.IndividualName)
+		if len(runes) > 15 {
+			individualName += strings.TrimSpace(fmt.Sprintf("%7.7s", string(runes[15:])))
 		}
 	} else {
 		// Format the Individual's name by Surname first
