@@ -553,3 +553,24 @@ func TestIATEntryDetail__SetTraceNumberAddenda(t *testing.T) {
 		})
 	}
 }
+
+func TestIATEntryDetail__InvalidCheckDigitAllowedWithOpt(t *testing.T) {
+	ed := mockIATEntryDetail()
+	ed.SetValidation(&ValidateOpts{
+		AllowInvalidCheckDigit: true,
+	})
+	ed.CheckDigit = "6"
+	require.NoError(t, ed.Validate())
+}
+
+func TestIATEntryDetail__InvalidCheckDigitNotAllowedWithoutOpt(t *testing.T) {
+	ed := mockIATEntryDetail()
+	ed.SetValidation(&ValidateOpts{
+		AllowInvalidCheckDigit: false,
+	})
+	ed.CheckDigit = "6"
+	require.Error(t, ed.Validate())
+
+	ed.SetValidation(nil)
+	require.Error(t, ed.Validate())
+}
