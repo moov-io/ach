@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/igrmk/treemap/v2"
@@ -487,6 +488,10 @@ type outFile struct {
 
 	iatBatches []*iatBatch
 
+	// batchGroups and iatBatchGroups hold the same batches by header, see mergeGroup.
+	batchGroups    map[string][]*mergeGroup[*batch]
+	iatBatchGroups map[string][]*mergeGroup[*iatBatch]
+
 	validateOpts *ValidateOpts
 
 	next *outFile
@@ -522,26 +527,34 @@ func (outf *outFile) add(incoming *File) error {
 
 		entries := incoming.Batches[j].GetEntries()
 		// Cache the current destination batch across entries that share a header.
-		// Most incoming batches have unique trace numbers, so this avoids an
-		// O(batches) scan for every entry.
+		// Most incoming batches have unique trace numbers, so this avoids a
+		// lookup for every entry.
 		var current *batch
+		var group *mergeGroup[*batch]
 		for m := range entries {
 			entry := entries[m]
 			if entry == nil {
 				continue
 			}
 			if current == nil || current.entries.Contains(entry.TraceNumberField()) {
-				current = findOutBatch(bh, outFile.batches, entry)
+				if group == nil {
+					group = outFile.batchGroup(bh)
+				}
+				traceNumber := entry.TraceNumberField()
+				current = findOutBatch(bh, group.batches[group.next[traceNumber]:], entry)
 				if current == nil {
 					current = &batch{
 						header:       *bh,
 						entries:      treemap.New[string, *EntryDetail](),
 						validateOpts: incomingValidateOpts,
+						groupIndex:   len(group.batches),
 					}
 					outFile.batches = append(outFile.batches, current)
+					group.batches = append(group.batches, current)
 				} else {
 					current.validateOpts = keepTraceNumbers(current.validateOpts, incomingValidateOpts)
 				}
+				group.next[traceNumber] = current.groupIndex + 1
 			}
 			current.entries.Set(entry.TraceNumberField(), entry)
 		}
@@ -555,29 +568,103 @@ func (outf *outFile) add(incoming *File) error {
 
 		entries := incoming.IATBatches[j].GetEntries()
 		var current *iatBatch
+		var group *mergeGroup[*iatBatch]
 		for m := range entries {
 			entry := entries[m]
 			if entry == nil {
 				continue
 			}
 			if current == nil || current.entries.Contains(entry.TraceNumberField()) {
-				current = findOutIATBatch(ibh, outFile.iatBatches, entry)
+				if group == nil {
+					group = outFile.iatBatchGroup(ibh)
+				}
+				traceNumber := entry.TraceNumberField()
+				current = findOutIATBatch(ibh, group.batches[group.next[traceNumber]:], entry)
 				if current == nil {
 					current = &iatBatch{
 						header:       *ibh,
 						entries:      treemap.New[string, *IATEntryDetail](),
 						validateOpts: incomingValidateOpts,
+						groupIndex:   len(group.batches),
 					}
 					outFile.iatBatches = append(outFile.iatBatches, current)
+					group.batches = append(group.batches, current)
 				} else {
 					current.validateOpts = keepTraceNumbers(current.validateOpts, incomingValidateOpts)
 				}
+				group.next[traceNumber] = current.groupIndex + 1
 			}
 			current.entries.Set(entry.TraceNumberField(), entry)
 		}
 	}
 
 	return nil
+}
+
+// mergeGroup holds the batches of an outFile that entries with the same header can be added to.
+// next has, for each trace number, the position after the batches which are known to contain it.
+// Batches only gain entries here, so repeated trace numbers don't need another scan from the start.
+type mergeGroup[B any] struct {
+	batches []B
+	next    map[string]int
+}
+
+// batchGroup returns the group of batches with the same header as bh. It creates one if needed.
+func (outf *outFile) batchGroup(bh *BatchHeader) *mergeGroup[*batch] {
+	key := mergeKey(
+		strconv.Itoa(bh.ServiceClassCode), foldCase(bh.CompanyName), bh.CompanyIdentification,
+		bh.StandardEntryClassCode, bh.CompanyEntryDescription, bh.EffectiveEntryDate, bh.ODFIIdentification,
+		bh.CompanyDiscretionaryDataField(), bh.CompanyDescriptiveDateField(), bh.SettlementDateField(),
+	)
+	for _, group := range outf.batchGroups[key] {
+		if header := &group.batches[0].header; header.Equal(bh) && sameMergeHeaderFields(header, bh) {
+			return group
+		}
+	}
+	if outf.batchGroups == nil {
+		outf.batchGroups = make(map[string][]*mergeGroup[*batch])
+	}
+	group := &mergeGroup[*batch]{next: make(map[string]int)}
+	outf.batchGroups[key] = append(outf.batchGroups[key], group)
+	return group
+}
+
+// iatBatchGroup does the same as batchGroup
+func (outf *outFile) iatBatchGroup(bh *IATBatchHeader) *mergeGroup[*iatBatch] {
+	key := mergeKey(
+		strconv.Itoa(bh.ServiceClassCode), bh.ForeignExchangeIndicator, bh.ForeignExchangeReference,
+		bh.ISODestinationCountryCode, bh.OriginatorIdentification, bh.StandardEntryClassCode,
+		bh.CompanyEntryDescription, bh.ISOOriginatingCurrencyCode, bh.ISODestinationCurrencyCode,
+		bh.EffectiveEntryDate, bh.ODFIIdentification, bh.IATIndicatorField(), bh.SettlementDateField(),
+	)
+	for _, group := range outf.iatBatchGroups[key] {
+		if header := &group.batches[0].header; header.Equal(bh) && sameMergeIATHeaderFields(header, bh) {
+			return group
+		}
+	}
+	if outf.iatBatchGroups == nil {
+		outf.iatBatchGroups = make(map[string][]*mergeGroup[*iatBatch])
+	}
+	group := &mergeGroup[*iatBatch]{next: make(map[string]int)}
+	outf.iatBatchGroups[key] = append(outf.iatBatchGroups[key], group)
+	return group
+}
+
+// mergeKey builds a lookup key from header fields. Headers that can be merged must have the same key.
+// Different headers may share one, because Equal is still checked.
+func mergeKey(fields ...string) string {
+	return strings.Join(fields, "\x00")
+}
+
+// foldCase returns the same string for all strings that strings.EqualFold treats as equal.
+func foldCase(s string) string {
+	return strings.Map(func(r rune) rune {
+		lowest := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			lowest = min(lowest, f)
+		}
+		return lowest
+	}, s)
 }
 
 // keepTraceNumbers returns the ValidateOpts of a batch that entries from another file are added to.
@@ -921,6 +1008,9 @@ type batch struct {
 	header       BatchHeader
 	entries      *treemap.TreeMap[string, *EntryDetail]
 	validateOpts *ValidateOpts
+
+	// groupIndex is the position in the mergeGroup
+	groupIndex int
 }
 
 // numberEntries sets the trace numbers in copies of the entries, because the incoming file may still be in use
@@ -934,6 +1024,9 @@ type iatBatch struct {
 	header       IATBatchHeader
 	entries      *treemap.TreeMap[string, *IATEntryDetail]
 	validateOpts *ValidateOpts
+
+	// groupIndex is the position in the mergeGroup
+	groupIndex int
 }
 
 // numberEntries does the same as batch.numberEntries
