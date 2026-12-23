@@ -655,6 +655,23 @@ func TestBatchNoEntry(t *testing.T) {
 	testBatchNoEntry(t)
 }
 
+func TestBatchWrongKindEntries(t *testing.T) {
+	t.Run("PPD with only ADVEntries", func(t *testing.T) {
+		b := &Batch{}
+		b.SetHeader(mockBatchHeader())
+		b.AddADVEntry(mockADVEntryDetail())
+		require.True(t, base.Match(b.verify(), ErrBatchNoEntries))
+		require.True(t, base.Match(b.build(), ErrBatchNoEntries))
+	})
+	t.Run("ADV with only Entries", func(t *testing.T) {
+		b := &Batch{}
+		b.SetHeader(mockBatchADVHeader())
+		b.AddEntry(mockEntryDetail())
+		require.True(t, base.Match(b.verify(), ErrBatchNoEntries))
+		require.True(t, base.Match(b.build(), ErrBatchNoEntries))
+	})
+}
+
 // BenchmarkBatchNoEntry benchmarks validating error for a batch with no entries
 func BenchmarkBatchNoEntry(b *testing.B) {
 	b.ReportAllocs()
