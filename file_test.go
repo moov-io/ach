@@ -1228,6 +1228,47 @@ func TestFile__readInvalidJson(t *testing.T) {
 	}
 }
 
+func TestFileFromJSON_PPDWithOnlyADVEntries(t *testing.T) {
+	bs := []byte(`{
+		"fileHeader": {
+			"immediateDestination": "231380104",
+			"immediateOrigin": "121042882",
+			"fileCreationDate": "181008",
+			"fileIDModifier": "A",
+			"immediateDestinationName": "Citadel",
+			"immediateOriginName": "Wells Fargo"
+		},
+		"batches": [{
+			"batchHeader": {
+				"serviceClassCode": 200,
+				"companyName": "Wells Fargo",
+				"companyIdentification": "121042882",
+				"standardEntryClassCode": "PPD",
+				"companyEntryDescription": "Trans. Des",
+				"effectiveEntryDate": "2018-10-09T00:00:00Z",
+				"ODFIIdentification": "12104288",
+				"batchNumber": 1
+			},
+			"advEntryDetails": [{
+				"transactionCode": 81,
+				"RDFIIdentification": "23138010",
+				"checkDigit": "4",
+				"DFIAccountNumber": "81967038518",
+				"amount": 100000,
+				"adviceRoutingNumber": "121042882",
+				"fileIdentification": "11131",
+				"individualName": "Steven Tander",
+				"achOperatorRoutingNumber": "01100001",
+				"julianDay": 2,
+				"sequenceNumber": 1
+			}]
+		}]
+	}`)
+	_, err := FileFromJSON(bs)
+	require.Error(t, err)
+	require.True(t, base.Match(err, ErrBatchNoEntries), err)
+}
+
 func TestFile__readEmptyJson(t *testing.T) {
 	bs := make([]byte, 0)
 	_, err := FileFromJSON(bs)

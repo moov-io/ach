@@ -358,3 +358,42 @@ func TestConvertToFiles_ErrorPaths(t *testing.T) {
 		require.Len(t, out, 2)
 	})
 }
+
+func TestOutFileAdd_RepeatedTraceNumbers(t *testing.T) {
+	names := []string{"Acme Kiosk", "ACME \u212aio\u017fk", "Other"} // the first two are equal under EqualFold
+	outf := &outFile{header: mockFileHeader()}
+	var want []*batch // built by scanning every batch for each lookup
+	for i := range 30 {
+		bh := mockBatchHeader()
+		bh.CompanyName = names[i%len(names)]
+		b := &Batch{Header: bh}
+		var current *batch
+		for j := range 7 {
+			entry := mockEntryDetail()
+			entry.TraceNumber = "12104288000000" + string(rune('1'+(i*j)%4))
+			b.Entries = append(b.Entries, entry)
+
+			if current == nil || current.entries.Contains(entry.TraceNumber) {
+				current = findOutBatch(bh, want, entry)
+				if current == nil {
+					current = &batch{header: *bh, entries: treemap.New[string, *EntryDetail]()}
+					want = append(want, current)
+				}
+			}
+			current.entries.Set(entry.TraceNumber, entry)
+		}
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.Batches = append(file.Batches, b)
+		require.NoError(t, outf.add(file))
+	}
+
+	require.Len(t, outf.batches, len(want))
+	for i := range want {
+		require.Equal(t, want[i].entries.Len(), outf.batches[i].entries.Len())
+		for it := want[i].entries.Iterator(); it.Valid(); it.Next() {
+			entry, _ := outf.batches[i].entries.Get(it.Key())
+			require.Same(t, it.Value(), entry)
+		}
+	}
+}
