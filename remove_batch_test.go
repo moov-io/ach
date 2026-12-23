@@ -18,6 +18,7 @@
 package ach
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -258,6 +259,18 @@ func TestFile__RemoveBatchCopy(t *testing.T) {
 		first, second := invoiceBatch(t, "invoice 1", 1), invoiceBatch(t, "invoice 2", 2)
 		file := removeTestFile(t, first, second)
 		wanted := invoiceBatch(t, "invoice 2", 2)
+		require.Equal(t, first.GetHeader().BatchNumber, wanted.GetHeader().BatchNumber) // the batch number says first
+		file.RemoveBatch(wanted)
+		requireSameBatches(t, file.Batches, first)
+	})
+
+	t.Run("trace number decides in another order", func(t *testing.T) {
+		pair := func(seq1, seq2 int) Batcher {
+			return removeTestBatch(t, PPD, removeTestEntry("111", 2500, seq1), removeTestEntry("111", 2500, seq2))
+		}
+		first, second, wanted := pair(1, 2), pair(3, 4), pair(3, 4)
+		file := removeTestFile(t, first, second)
+		slices.Reverse(wanted.GetEntries())
 		require.Equal(t, first.GetHeader().BatchNumber, wanted.GetHeader().BatchNumber) // the batch number says first
 		file.RemoveBatch(wanted)
 		requireSameBatches(t, file.Batches, first)

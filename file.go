@@ -945,9 +945,7 @@ func findBatch(batches []Batcher, batch Batcher) int {
 		}
 		// Equal ignores the trace and batch numbers
 		score := 0
-		if slices.EqualFunc(batches[i].GetEntries(), batch.GetEntries(), func(a, b *EntryDetail) bool {
-			return a.TraceNumberField() == b.TraceNumberField()
-		}) {
+		if slices.Equal(sortedTraceNumbers(batches[i]), sortedTraceNumbers(batch)) {
 			score += 2
 		}
 		if batches[i].GetHeader().BatchNumber == batch.GetHeader().BatchNumber {
@@ -958,6 +956,17 @@ func findBatch(batches []Batcher, batch Batcher) int {
 		}
 	}
 	return found
+}
+
+// sortedTraceNumbers returns the trace numbers in order, because Equal allows entries in another order.
+func sortedTraceNumbers(batch Batcher) []string {
+	entries := batch.GetEntries()
+	out := make([]string, 0, len(entries))
+	for i := range entries {
+		out = append(out, entries[i].TraceNumberField())
+	}
+	slices.Sort(out)
+	return out
 }
 
 // sameBatch returns true if a and b are the same object. Only pointers are compared, because comparing
