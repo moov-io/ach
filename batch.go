@@ -1344,6 +1344,24 @@ func (b *Batch) WithOffset(off *Offset) {
 
 const offsetIndividualName = "OFFSET"
 
+// isOffsetEntry returns true if entry is an offset record, which has OFFSET as its name.
+//
+// The Reader keeps the spaces that pad IndividualName, so they are ignored. In CTX and ATX batches the
+// name can follow the Number of Addenda Records, such as "0000OFFSET".
+func isOffsetEntry(secCode string, entry *EntryDetail) bool {
+	if entry == nil {
+		return false
+	}
+	name := entry.IndividualName
+	switch secCode {
+	case ATX, CTX:
+		if _, hasCount := catxAddendaCount(name); hasCount {
+			name = entry.CATXReceivingCompanyField()
+		}
+	}
+	return strings.EqualFold(strings.TrimSpace(name), offsetIndividualName)
+}
+
 func (b *Batch) upsertOffsets() error {
 	if b == nil || b.offset == nil {
 		return nil
@@ -1365,7 +1383,7 @@ func (b *Batch) upsertOffsets() error {
 		// debit/credit and sums to all the other elements (which are mutually exclusive to
 		// the last record being debit or credit)?
 		// See: https://github.com/moov-io/ach/issues/540
-		if entry != nil && strings.EqualFold(entry.IndividualName, offsetIndividualName) {
+		if isOffsetEntry(b.Header.StandardEntryClassCode, entry) {
 			if entry.CreditOrDebit() == "C" {
 				remainingCredit -= entry.Amount
 				creditOffsets = append(creditOffsets, entry)
@@ -1429,7 +1447,7 @@ func (b *Batch) upsertOffsets() error {
 			}
 			if old.RDFIIdentification != side.repl.RDFIIdentification ||
 				old.CheckDigit != side.repl.CheckDigit ||
-				old.DFIAccountNumber != side.repl.DFIAccountNumber {
+				old.DFIAccountNumberField() != side.repl.DFIAccountNumberField() {
 				return errors.New("offset: cannot preserve addenda for a changed offset account")
 			}
 		}
