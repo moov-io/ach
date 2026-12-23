@@ -902,29 +902,80 @@ func (f *File) AddBatch(batch Batcher) []Batcher {
 }
 
 // RemoveBatch will delete a given Batcher from an ach.File
+//
+// If batch is one of the file's own Batches it is removed, and others that are Equal to it are kept. Otherwise
+// batch is taken as a copy, and one batch that is Equal to it is removed. When several are, the one with the same
+// trace numbers is preferred, then the one with the same batch number, then the first.
 func (f *File) RemoveBatch(batch Batcher) {
-	if batch.Category() == CategoryNOC {
-		for i := 0; i < len(f.NotificationOfChange); i++ {
-			if f.NotificationOfChange[i].Equal(batch) {
-				f.NotificationOfChange = append(f.NotificationOfChange[:i], f.NotificationOfChange[i+1:]...)
-				i--
-			}
+	if i := findBatch(f.Batches, batch); i >= 0 {
+		// Continue with the file's own batch, which NotificationOfChange and ReturnEntries refer to.
+		batch = f.Batches[i]
+		f.Batches = withoutBatch(f.Batches, i)
+	}
+	switch batch.Category() {
+	case CategoryNOC:
+		f.NotificationOfChange = f.withoutReference(f.NotificationOfChange, batch)
+	case CategoryReturn:
+		f.ReturnEntries = f.withoutReference(f.ReturnEntries, batch)
+	}
+}
+
+// withoutReference returns references without the one to batch. A reference to an Equal batch that is still in
+// the file is kept.
+func (f *File) withoutReference(references []Batcher, batch Batcher) []Batcher {
+	i := findBatch(references, batch)
+	if i < 0 || slices.ContainsFunc(f.Batches, func(b Batcher) bool { return sameBatch(b, references[i]) }) {
+		return references
+	}
+	return withoutBatch(references, i)
+}
+
+// findBatch returns the index of the batch that RemoveBatch has to remove, or -1.
+func findBatch(batches []Batcher, batch Batcher) int {
+	for i := range batches {
+		if sameBatch(batches[i], batch) {
+			return i
 		}
 	}
-	if batch.Category() == CategoryReturn {
-		for i := 0; i < len(f.ReturnEntries); i++ {
-			if f.ReturnEntries[i].Equal(batch) {
-				f.ReturnEntries = append(f.ReturnEntries[:i], f.ReturnEntries[i+1:]...)
-				i--
-			}
+
+	found, bestScore := -1, -1
+	for i := range batches {
+		if !batches[i].Equal(batch) {
+			continue
+		}
+		// Equal ignores the trace and batch numbers
+		score := 0
+		if slices.EqualFunc(batches[i].GetEntries(), batch.GetEntries(), func(a, b *EntryDetail) bool {
+			return a.TraceNumberField() == b.TraceNumberField()
+		}) {
+			score += 2
+		}
+		if batches[i].GetHeader().BatchNumber == batch.GetHeader().BatchNumber {
+			score++
+		}
+		if score > bestScore {
+			found, bestScore = i, score
 		}
 	}
-	for i := 0; i < len(f.Batches); i++ {
-		if f.Batches[i].Equal(batch) {
-			f.Batches = append(f.Batches[:i], f.Batches[i+1:]...)
-			i--
+	return found
+}
+
+// sameBatch returns true if a and b are the same object. Only pointers are compared, because comparing
+// other implementations of Batcher can panic.
+func sameBatch(a, b Batcher) bool {
+	return reflect.ValueOf(a).Kind() == reflect.Pointer && a == b
+}
+
+// withoutBatch returns a copy of batches without the one at index i, also if it was added more than once.
+// It doesn't change batches, so callers can remove batches while they range over them.
+func withoutBatch(batches []Batcher, i int) []Batcher {
+	out := make([]Batcher, 0, len(batches)-1)
+	for j := range batches {
+		if j != i && !sameBatch(batches[j], batches[i]) {
+			out = append(out, batches[j])
 		}
 	}
+	return out
 }
 
 // AddIATBatch appends a IATBatch to the ach.File
