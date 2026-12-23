@@ -102,6 +102,20 @@ func (r *Reader) addIATCurrentBatch(iatBatch IATBatch) {
 	r.IATCurrentBatch = iatBatch
 }
 
+// keepIATCurrentBatch adds an IAT batch to r.File when the records after it show that it has
+// no BatchControl. A batch without entries has no payments, so it's dropped.
+func (r *Reader) keepIATCurrentBatch() {
+	batch := r.IATCurrentBatch
+	r.IATCurrentBatch = IATBatch{}
+	if len(batch.GetEntries()) == 0 {
+		return
+	}
+	batch.SetValidation(r.File.validateOpts)
+	if !r.skipBatchAccumulation {
+		r.File.AddIATBatch(batch)
+	}
+}
+
 // SetValidation stores ValidateOpts on the Reader's underlying File which are to be used
 // to override the default NACHA validation rules.
 func (r *Reader) SetValidation(opts *ValidateOpts) {
@@ -255,6 +269,7 @@ func (r *Reader) Read() (File, error) {
 		}
 		r.currentBatch = nil
 	}
+	r.keepIATCurrentBatch()
 
 	// Carry through any ValidateOpts for this comparison
 	emptyFileHeader := FileHeader{
@@ -455,6 +470,7 @@ func (r *Reader) parseLine() error {
 				r.File.AddBatch(batch)
 			}
 		}
+		r.keepIATCurrentBatch()
 		if err := r.parseBH(); err != nil {
 			return err
 		}
