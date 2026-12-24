@@ -18,6 +18,8 @@
 package ach
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -510,6 +512,53 @@ func TestIATEntryDetail_PreserveSpacesDFIAccountNumber(t *testing.T) {
 			t.Errorf("DFIAccountNumber length = %d, want 35", len(record.DFIAccountNumber))
 		}
 	})
+}
+
+// TestIATEntryDetail_OFACScreeningIndicators reads a file that has the results of OFAC screening in positions 77
+// and 78 of its IAT entries, and checks that they are the same in the written file.
+func TestIATEntryDetail_OFACScreeningIndicators(t *testing.T) {
+	bs, err := os.ReadFile(filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach"))
+	require.NoError(t, err)
+
+	entryLines := func(contents string) (out []string) {
+		for _, line := range strings.Split(contents, "\n") {
+			if strings.HasPrefix(line, entryDetailPos) {
+				out = append(out, line)
+			}
+		}
+		return out
+	}
+
+	tests := []struct {
+		name               string
+		gateway, secondary string
+	}{
+		{"not screened", " ", " "},
+		{"gateway found no blocked party", "0", " "},
+		{"gateway found a potential blocked party", "1", " "},
+		{"only a third party screened", " ", "0"},
+		{"both screened", "0", "1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			contents := string(bs)
+			var expected []string
+			for _, line := range entryLines(contents) {
+				screened := line[:76] + tc.gateway + tc.secondary + line[78:]
+				contents = strings.Replace(contents, line, screened, 1)
+				expected = append(expected, screened)
+			}
+			require.Len(t, expected, 2)
+
+			file, err := NewReader(strings.NewReader(contents)).Read()
+			require.NoError(t, err)
+			for _, entry := range file.IATBatches[0].Entries {
+				require.Equal(t, tc.gateway, entry.OFACScreeningIndicator)
+				require.Equal(t, tc.secondary, entry.SecondaryOFACScreeningIndicator)
+			}
+			require.Equal(t, expected, entryLines(writeFileString(t, &file)))
+		})
+	}
 }
 
 func TestIATEntryDetailAmountNegative(t *testing.T) {
