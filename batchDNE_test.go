@@ -18,6 +18,7 @@
 package ach
 
 import (
+	"bytes"
 	"errors"
 	"testing"
 	"time"
@@ -332,4 +333,92 @@ func TestBatchDNE__ExactlyOneAddenda05(t *testing.T) {
 		}
 		require.Equal(t, tc.invalid, found, "DNE entry with %d Addenda05", tc.addenda)
 	}
+}
+
+// mockDNEReturn creates the return of a DNE entry without its return addenda record
+func mockDNEReturn(category string, transactionCode int) *EntryDetail {
+	entry := mockDNEEntryDetail()
+	entry.Addenda05 = nil
+	entry.Category = category
+	entry.TransactionCode = transactionCode
+	return entry
+}
+
+// TestBatchDNE__Returns writes and reads returns of DNE entries. Nacha Appendix Two allows transaction
+// codes 21, 23, 31 and 33 for DNE, where 21 and 31 return an entry that was sent with 23 or 33.
+func TestBatchDNE__Returns(t *testing.T) {
+	replies := []struct {
+		category string
+		attach   func(*EntryDetail)
+	}{
+		{CategoryReturn, func(e *EntryDetail) { e.Addenda99 = mockAddenda99() }},
+		{CategoryDishonoredReturn, func(e *EntryDetail) { e.Addenda99Dishonored = mockAddenda99Dishonored() }},
+		{CategoryDishonoredReturnContested, func(e *EntryDetail) { e.Addenda99Contested = mockAddenda99Contested() }},
+	}
+	for _, reply := range replies {
+		t.Run(reply.category, func(t *testing.T) {
+			checking := mockDNEReturn(reply.category, CheckingReturnNOCCredit)
+			reply.attach(checking)
+			savings := mockDNEReturn(reply.category, SavingsReturnNOCCredit)
+			savings.SetTraceNumber("23138010", 2)
+			reply.attach(savings)
+
+			batch := NewBatchDNE(mockBatchDNEHeader())
+			batch.Header.OriginatorStatusCode = 1 // the status code is that of the institution sending the return
+			batch.AddEntry(checking)
+			batch.AddEntry(savings)
+			require.NoError(t, batch.Create())
+
+			file := NewFile()
+			file.SetHeader(mockFileHeader())
+			file.AddBatch(batch)
+			require.NoError(t, file.Create())
+
+			var buf bytes.Buffer
+			require.NoError(t, NewWriter(&buf).Write(file))
+
+			read, err := NewReader(&buf).Read()
+			require.NoError(t, err)
+			require.Len(t, read.Batches, 1)
+
+			entries := read.Batches[0].GetEntries()
+			require.Len(t, entries, 2)
+			require.Equal(t, CheckingReturnNOCCredit, entries[0].TransactionCode)
+			require.Equal(t, SavingsReturnNOCCredit, entries[1].TransactionCode)
+			for _, entry := range entries {
+				require.Equal(t, reply.category, entry.Category)
+				require.Empty(t, entry.Addenda05)
+			}
+		})
+	}
+}
+
+func TestBatchDNE__InvalidReturns(t *testing.T) {
+	t.Run("transaction code of the original entry", func(t *testing.T) {
+		entry := mockDNEReturn(CategoryReturn, CheckingPrenoteCredit)
+		entry.Addenda99 = mockAddenda99()
+
+		batch := NewBatchDNE(mockBatchDNEHeader())
+		batch.AddEntry(entry)
+		require.ErrorIs(t, batch.Create(), ErrBatchTransactionCode)
+	})
+
+	t.Run("Addenda05 of the original entry", func(t *testing.T) {
+		entry := mockDNEReturn(CategoryReturn, CheckingReturnNOCCredit)
+		entry.Addenda99 = mockAddenda99()
+		entry.AddAddenda05(mockAddenda05())
+
+		batch := NewBatchDNE(mockBatchDNEHeader())
+		batch.AddEntry(entry)
+		require.ErrorIs(t, batch.Create(), ErrBatchAddendaCategory)
+	})
+
+	t.Run("forward entry with a return transaction code", func(t *testing.T) {
+		entry := mockDNEEntryDetail()
+		entry.TransactionCode = CheckingReturnNOCCredit
+
+		batch := NewBatchDNE(mockBatchDNEHeader())
+		batch.AddEntry(entry)
+		require.ErrorIs(t, batch.Create(), ErrBatchTransactionCode)
+	})
 }
