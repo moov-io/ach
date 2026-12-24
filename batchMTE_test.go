@@ -19,6 +19,7 @@ package ach
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -295,4 +296,51 @@ func TestBatchMTE__ZeroAmount(t *testing.T) {
 		}
 		require.Equal(t, tc.invalid, found, "MTE entry with amount %d", tc.amount)
 	}
+}
+
+func TestBatchMTE__MissingAddenda02(t *testing.T) {
+	t.Run("InvalidEntries, Validate, and Create", func(t *testing.T) {
+		batch := mockBatchMTE(t)
+		batch.GetEntries()[0].AddendaRecordIndicator = 0
+		batch.GetEntries()[0].Addenda02 = nil
+		batch.GetControl().EntryAddendaCount = 1
+
+		invalid := batch.InvalidEntries()
+		require.NotEmpty(t, invalid)
+		require.ErrorIs(t, invalid[0].Error, ErrFieldInclusion)
+
+		err := batch.Validate()
+		require.ErrorIs(t, err, ErrFieldInclusion)
+
+		err = batch.Create()
+		require.ErrorIs(t, err, ErrFieldInclusion)
+	})
+
+	t.Run("Reader", func(t *testing.T) {
+		file := NewFile()
+		file.Header = mockFileHeader()
+		batch := mockBatchMTE(t)
+		batch.GetEntries()[0].AddendaRecordIndicator = 0
+		batch.GetEntries()[0].Addenda02 = nil
+		batch.GetControl().EntryAddendaCount = 1
+		file.AddBatch(batch)
+		file.Control = NewFileControl()
+		file.Control.BatchCount = 1
+		file.Control.BlockCount = 1
+		file.Control.EntryAddendaCount = 1
+		file.Control.EntryHash = batch.GetControl().EntryHash
+		file.Control.TotalDebitEntryDollarAmountInFile = batch.GetControl().TotalDebitEntryDollarAmount
+		file.Control.TotalCreditEntryDollarAmountInFile = batch.GetControl().TotalCreditEntryDollarAmount
+
+		raw := strings.Join([]string{
+			file.Header.String(),
+			batch.Header.String(),
+			batch.Entries[0].String(),
+			batch.Control.String(),
+			file.Control.String(),
+		}, "\n")
+
+		_, err := NewReader(strings.NewReader(raw)).Read()
+		require.True(t, base.Has(err, ErrFieldInclusion), "got %v", err)
+	})
 }
