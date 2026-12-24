@@ -80,17 +80,29 @@ func (batch *BatchDNE) InvalidEntries() []InvalidEntry {
 			})
 		}
 
+		var isReturn bool
+		switch entry.Category {
+		case CategoryReturn, CategoryDishonoredReturn, CategoryDishonoredReturnContested:
+			isReturn = true
+		}
+
+		// In a DNE batch, codes 21 and 31 return an entry that was sent with 23 or 33
+		var validCode bool
 		switch entry.TransactionCode {
 		case CheckingPrenoteCredit, SavingsPrenoteCredit:
-		default:
+			validCode = !isReturn
+		case CheckingReturnNOCCredit, SavingsReturnNOCCredit:
+			validCode = isReturn
+		}
+		if !validCode {
 			out = append(out, InvalidEntry{
 				Entry: entry,
 				Error: batch.Error("TransactionCode", ErrBatchTransactionCode, entry.TransactionCode),
 			})
 		}
 
-		// DNE must have one Addenda05
-		if len(entry.Addenda05) != 1 {
+		// DNE must have one Addenda05. Returns have an Addenda99 instead, see addendaFieldInclusion.
+		if !isReturn && len(entry.Addenda05) != 1 {
 			out = append(out, InvalidEntry{
 				Entry: entry,
 				Error: batch.Error("AddendaCount", NewErrBatchAddendaCount(len(entry.Addenda05), 1)),
