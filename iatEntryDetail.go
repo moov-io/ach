@@ -53,9 +53,11 @@ type IATEntryDetail struct {
 	// DFIAccountNumber is the receiver's bank account number you are crediting/debiting.
 	// It important to note that this is an alphanumeric field, so its space padded, no zero padded
 	DFIAccountNumber string `json:"DFIAccountNumber"`
-	// OFACScreeningIndicator - Leave blank
+	// OFACScreeningIndicator is the result of the Gateway Operator's OFAC screening. "0" means it didn't
+	// find a potential blocked party, and "1" means it did. It is blank when no screening was done.
 	OFACScreeningIndicator string `json:"OFACScreeningIndicator"`
-	// SecondaryOFACScreeningIndicator - Leave blank
+	// SecondaryOFACScreeningIndicator is the result of a Third-Party Service Provider's OFAC screening.
+	// It has the same values as OFACScreeningIndicator.
 	SecondaryOFACScreeningIndicator string `json:"secondaryOFACScreeningIndicator"`
 	// AddendaRecordIndicator indicates the existence of an Addenda Record.
 	// A value of "1" indicates that one or more addenda records follow,
@@ -209,12 +211,10 @@ func (iatEd *IATEntryDetail) Parse(record string) {
 			reset()
 		case 77:
 			// 77 OFACScreeningIndicator
-			reset()
-			iatEd.OFACScreeningIndicator = " "
+			iatEd.OFACScreeningIndicator = reset()
 		case 78:
 			// 78-78 Secondary SecondaryOFACScreeningIndicator
-			reset()
-			iatEd.SecondaryOFACScreeningIndicator = " "
+			iatEd.SecondaryOFACScreeningIndicator = reset()
 		case 79:
 			// 79-79 1 if addenda exists 0 if it does not
 			iatEd.AddendaRecordIndicator = iatEd.parseNumField(reset())
