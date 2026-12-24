@@ -522,6 +522,7 @@ func TestIATEntryDetail_OFACScreeningIndicators(t *testing.T) {
 
 	entryLines := func(contents string) (out []string) {
 		for _, line := range strings.Split(contents, "\n") {
+			line = strings.TrimRight(line, "\r") // Git may check out the file with CRLF line endings
 			if strings.HasPrefix(line, entryDetailPos) {
 				out = append(out, line)
 			}
