@@ -1310,9 +1310,14 @@ func (batch *Batch) Equal(other Batcher) bool {
 	if len(batch.Entries) != len(oentries) {
 		return false
 	}
+	// Pair each entry with one entry of the other batch, since a batch can have several alike.
 	equalEntries := 0
+	paired := make([]bool, len(oentries))
 	for i := range batch.Entries {
 		for j := range oentries {
+			if paired[j] {
+				continue // skip to next EntryDetail
+			}
 			if batch.Entries[i].TransactionCode != oentries[j].TransactionCode {
 				continue // skip to next EntryDetail
 			}
@@ -1338,6 +1343,8 @@ func (batch *Batch) Equal(other Batcher) bool {
 				continue // skip to next EntryDetail
 			}
 			equalEntries++
+			paired[j] = true
+			break
 		}
 	}
 	return len(batch.Entries) == equalEntries && equalEntries != 0
