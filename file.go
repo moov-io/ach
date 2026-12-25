@@ -457,7 +457,11 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 					e.SetCATXAddendaRecords(addendaField)
 				}
 
-				if !hasCount {
+				// Offset records are created without a count. Adding one would change the name, and the
+				// next Create would add another offset instead of replacing this one.
+				isOffset := addendaIndicator == 0 && isOffsetEntry(secCode, e)
+
+				if !hasCount && !isOffset {
 					e.SetCATXReceivingCompany(individualName)
 				}
 			}
