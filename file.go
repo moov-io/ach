@@ -432,6 +432,9 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 			}
 
 			e.SetValidation(f.validateOpts)
+			e.Addenda99.SetValidation(f.validateOpts)
+			e.Addenda99Contested.SetValidation(f.validateOpts)
+			e.Addenda99Dishonored.SetValidation(f.validateOpts)
 
 			// these values need to be inferred from the json field names
 			setEntryRecordType(e)
@@ -470,6 +473,7 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 				continue
 			}
 			e.SetValidation(f.validateOpts)
+			e.Addenda99.SetValidation(f.validateOpts)
 			setADVEntryRecordType(e)
 			filteredADVEntries = append(filteredADVEntries, e)
 		}
@@ -508,6 +512,7 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 		for _, e := range iatBatch.Entries {
 			setIATEntryRecordType(e)
 			e.SetValidation(f.validateOpts)
+			e.Addenda99.SetValidation(f.validateOpts)
 		}
 
 		if err := iatBatch.build(); err != nil {

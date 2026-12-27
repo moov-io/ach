@@ -4128,3 +4128,58 @@ func TestBatch__SetValidationADVControl(t *testing.T) {
 	control.ACHOperatorData = "Name\x01"
 	require.NoError(t, control.Validate())
 }
+
+func TestFileFromJSONWith__CustomReturnCodes(t *testing.T) {
+	opts := &ValidateOpts{CustomReturnCodes: true}
+
+	t.Run("PPD", func(t *testing.T) {
+		fd, err := os.Open(filepath.Join("test", "testdata", "return-PPD-custom-reason-code.ach"))
+		require.NoError(t, err)
+		defer fd.Close()
+
+		r := NewReader(fd)
+		r.SetValidation(opts)
+		file, err := r.Read()
+		require.NoError(t, err)
+
+		bs, err := json.Marshal(&file)
+		require.NoError(t, err)
+
+		read, err := FileFromJSONWith(bs, opts)
+		require.NoError(t, err)
+		require.Equal(t, "R97", read.Batches[0].GetEntries()[0].Addenda99.ReturnCode)
+		require.NoError(t, read.Batches[0].GetEntries()[0].Addenda99.Validate())
+	})
+
+	t.Run("ADV", func(t *testing.T) {
+		bs, err := os.ReadFile(filepath.Join("test", "testdata", "adv-return.json"))
+		require.NoError(t, err)
+
+		read, err := FileFromJSONWith(bs, opts)
+		require.NoError(t, err)
+
+		addenda99 := read.Batches[0].GetADVEntries()[0].Addenda99
+		require.NotNil(t, addenda99)
+		addenda99.ReturnCode = "R97"
+		require.NoError(t, addenda99.Validate())
+	})
+
+	t.Run("IAT", func(t *testing.T) {
+		file := NewFile().SetHeader(mockFileHeader())
+		batch := mockIATBatch(t)
+		batch.Entries[0].Category = CategoryReturn
+		batch.Entries[0].Addenda99 = mockAddenda99()
+		file.AddIATBatch(batch)
+
+		bs, err := json.Marshal(file)
+		require.NoError(t, err)
+
+		read, err := FileFromJSONWith(bs, &ValidateOpts{CustomReturnCodes: true, SkipAll: true})
+		require.NoError(t, err)
+
+		addenda99 := read.IATBatches[0].Entries[0].Addenda99
+		require.NotNil(t, addenda99)
+		addenda99.ReturnCode = "R97"
+		require.NoError(t, addenda99.Validate())
+	})
+}
