@@ -4183,3 +4183,91 @@ func TestFileFromJSONWith__CustomReturnCodes(t *testing.T) {
 		require.NoError(t, addenda99.Validate())
 	})
 }
+
+func TestFile__SetValidationAppliesToBatchesAndEntries(t *testing.T) {
+	t.Run("BypassCompanyIdentificationMatch", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Batches[0].GetControl().CompanyIdentification = "9999999999"
+
+		require.ErrorContains(t, file.Validate(), "CompanyIdentification")
+
+		file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+		require.NoError(t, file.Validate())
+	})
+
+	t.Run("UnequalServiceClassCode", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Batches[0].GetControl().ServiceClassCode = 200
+
+		require.ErrorContains(t, file.Validate(), "ServiceClassCode")
+
+		file.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+		require.NoError(t, file.Validate())
+	})
+
+	t.Run("CustomTraceNumbers", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Batches[0].GetEntries()[0].TraceNumber = "123456789012345"
+
+		require.ErrorContains(t, file.Validate(), "ODFIIdentificationField")
+
+		file.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
+		require.NoError(t, file.Validate())
+	})
+
+	t.Run("AllowInvalidCheckDigit", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Batches[0].GetEntries()[0].CheckDigit = "0"
+
+		require.ErrorContains(t, file.Validate(), "check digit")
+
+		file.SetValidation(&ValidateOpts{AllowInvalidCheckDigit: true})
+		require.NoError(t, file.Validate())
+	})
+
+	t.Run("AllowSpecialCharactersAddenda", func(t *testing.T) {
+		file := mockFilePPD(t)
+		entry := file.Batches[0].GetEntries()[0]
+		addenda := mockAddenda05()
+		addenda.PaymentRelatedInformation = "Pa→yment"
+		entry.Addenda05 = []*Addenda05{addenda}
+
+		require.Error(t, entry.Addenda05[0].Validate())
+
+		file.SetValidation(&ValidateOpts{AllowSpecialCharacters: true})
+		require.NoError(t, entry.Addenda05[0].Validate())
+	})
+
+	t.Run("UnequalServiceClassCodeADV", func(t *testing.T) {
+		file := mockFileADV(t)
+		file.Batches[0].GetADVControl().ServiceClassCode = 200
+
+		require.ErrorContains(t, file.Validate(), "ServiceClassCode")
+
+		file.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+		require.NoError(t, file.Validate())
+	})
+
+	t.Run("UnequalServiceClassCodeIAT", func(t *testing.T) {
+		file := NewFile()
+		file.AddIATBatch(mockIATBatch(t))
+		file.IATBatches[0].Control.ServiceClassCode = 200
+
+		require.ErrorContains(t, file.IATBatches[0].Validate(), "ServiceClassCode")
+
+		file.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+		require.NoError(t, file.IATBatches[0].Validate())
+	})
+
+	t.Run("SetValidationBeforeAddBatch", func(t *testing.T) {
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+
+		batch := mockBatchPPD(t)
+		batch.GetControl().CompanyIdentification = "9999999999"
+		file.AddBatch(batch)
+
+		require.NoError(t, file.Batches[0].Validate())
+	})
+}

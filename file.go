@@ -896,6 +896,9 @@ func (f *File) AddBatch(batch Batcher) []Batcher {
 	if batch == nil {
 		return f.Batches
 	}
+	if f.validateOpts != nil {
+		setBatchValidation(batch, f.validateOpts)
+	}
 	if batch.Category() == CategoryNOC {
 		f.NotificationOfChange = append(f.NotificationOfChange, batch)
 	}
@@ -934,6 +937,9 @@ func (f *File) RemoveBatch(batch Batcher) {
 
 // AddIATBatch appends a IATBatch to the ach.File
 func (f *File) AddIATBatch(iatBatch IATBatch) []IATBatch {
+	if f.validateOpts != nil {
+		setIATBatchValidation(&iatBatch, f.validateOpts)
+	}
 	f.IATBatches = append(f.IATBatches, iatBatch)
 	return f.IATBatches
 }
@@ -971,6 +977,50 @@ func (f *File) SetValidation(opts *ValidateOpts) {
 
 	f.validateOpts = opts
 	f.Header.SetValidation(opts)
+	for i := range f.Batches {
+		setBatchValidation(f.Batches[i], opts)
+	}
+	for i := range f.IATBatches {
+		setIATBatchValidation(&f.IATBatches[i], opts)
+	}
+}
+
+// setBatchValidation stores opts on a batch and on each record inside it. File
+// validation checks the batch header, entries, addenda and control records, so
+// options like BypassCompanyIdentificationMatch, CustomTraceNumbers or
+// AllowInvalidCheckDigit only apply when those records carry the same
+// ValidateOpts as the File.
+func setBatchValidation(batch Batcher, opts *ValidateOpts) {
+	if batch == nil {
+		return
+	}
+
+	batch.SetValidation(opts)
+
+	for _, entry := range batch.GetEntries() {
+		entry.SetValidation(opts)
+		entry.setAddendaValidation(opts)
+	}
+	for _, entry := range batch.GetADVEntries() {
+		entry.SetValidation(opts)
+		if entry.Addenda99 != nil {
+			entry.Addenda99.SetValidation(opts)
+		}
+	}
+}
+
+// setIATBatchValidation stores opts on an IAT batch and on each record inside it.
+func setIATBatchValidation(iatBatch *IATBatch, opts *ValidateOpts) {
+	if iatBatch == nil {
+		return
+	}
+
+	iatBatch.SetValidation(opts)
+
+	for _, entry := range iatBatch.Entries {
+		entry.SetValidation(opts)
+		entry.setAddendaValidation(opts)
+	}
 }
 
 // ValidateOpts contains specific overrides from the default set of validations
@@ -1119,9 +1169,10 @@ func (v *ValidateOpts) merge(other *ValidateOpts) *ValidateOpts {
 // ValidateWith performs checks on each record according to Nacha guidelines.
 // ValidateWith will never modify the File.
 //
-// ValidateOpts may be set to bypass certain rules and will only be applied to the FileHeader.
-// opts passed in will override ValidateOpts set by SetValidation.
-// The underlying Batches and Entries on this File will use their own ValidateOpts if they are set.
+// ValidateOpts may be set to bypass certain rules. opts passed in override the ValidateOpts
+// stored by SetValidation for the FileHeader and the file level checks.
+// The underlying Batches and Entries on this File use the ValidateOpts stored on them,
+// which SetValidation sets on every record of the File.
 //
 // The first error encountered is returned.
 func (f *File) ValidateWith(opts *ValidateOpts) error {

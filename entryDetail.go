@@ -313,6 +313,28 @@ func (ed *EntryDetail) SetValidation(opts *ValidateOpts) {
 	ed.validateOpts = opts
 }
 
+// setAddendaValidation stores opts on every Addenda record attached to the entry.
+func (ed *EntryDetail) setAddendaValidation(opts *ValidateOpts) {
+	if ed == nil {
+		return
+	}
+	if ed.Addenda02 != nil {
+		ed.Addenda02.SetValidation(opts)
+	}
+	for _, addenda05 := range ed.Addenda05 {
+		addenda05.SetValidation(opts)
+	}
+	if ed.Addenda99 != nil {
+		ed.Addenda99.SetValidation(opts)
+	}
+	if ed.Addenda99Contested != nil {
+		ed.Addenda99Contested.SetValidation(opts)
+	}
+	if ed.Addenda99Dishonored != nil {
+		ed.Addenda99Dishonored.SetValidation(opts)
+	}
+}
+
 // Validate performs NACHA format rule checks on the record and returns an error if not Validated
 // The first error encountered is returned and stops that parsing.
 func (ed *EntryDetail) Validate() error {
