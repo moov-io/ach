@@ -251,6 +251,14 @@ func (iatEd *IATEntryDetail) String() string {
 
 // SetValidation stores ValidateOpts on the EntryDetail which are to be used to override
 // the default NACHA validation rules.
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (iatEd *IATEntryDetail) GetValidation() *ValidateOpts {
+	if iatEd == nil {
+		return nil
+	}
+	return iatEd.validateOpts
+}
+
 func (iatEd *IATEntryDetail) SetValidation(opts *ValidateOpts) {
 	if iatEd == nil {
 		return

@@ -4338,3 +4338,87 @@ func TestFile__SetBatchValidationSkipsNilADVEntry(t *testing.T) {
 		setBatchValidation(batch, &ValidateOpts{UnequalServiceClassCode: true})
 	})
 }
+
+func TestFile__AddBatchKeepsEntryValidation(t *testing.T) {
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+
+	batch := mockBatchPPD(t)
+	entry := batch.GetEntries()[0]
+	entry.CheckDigit = "0"
+	entry.SetValidation(&ValidateOpts{AllowInvalidCheckDigit: true})
+	file.AddBatch(batch)
+
+	opts := file.Batches[0].GetEntries()[0].GetValidation()
+	require.NotNil(t, opts)
+	require.True(t, opts.AllowInvalidCheckDigit)
+
+	require.NoError(t, file.Create())
+	require.NoError(t, file.Validate())
+}
+
+func TestFile__SegmentFileKeepsEntryValidation(t *testing.T) {
+	file := mockFilePPD(t)
+	file.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+
+	entry := file.Batches[0].GetEntries()[0]
+	entry.CheckDigit = "0"
+	entry.SetValidation(&ValidateOpts{AllowInvalidCheckDigit: true})
+	require.NoError(t, file.Validate())
+
+	creditFile, debitFile, err := file.SegmentFile(nil)
+	require.NoError(t, err)
+
+	var segmented []*EntryDetail
+	if creditFile != nil {
+		for _, batch := range creditFile.Batches {
+			segmented = append(segmented, batch.GetEntries()...)
+		}
+	}
+	if debitFile != nil {
+		for _, batch := range debitFile.Batches {
+			segmented = append(segmented, batch.GetEntries()...)
+		}
+	}
+	require.NotEmpty(t, segmented)
+	for i, entry := range segmented {
+		opts := entry.GetValidation()
+		require.NotNil(t, opts, "entry %d", i)
+		require.True(t, opts.AllowInvalidCheckDigit, "entry %d lost AllowInvalidCheckDigit", i)
+	}
+}
+
+func TestFile__SetValidationSkipsNilBatch(t *testing.T) {
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.Batches = []Batcher{(*Batch)(nil)}
+
+	require.NotPanics(t, func() {
+		file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+	})
+	require.NotPanics(t, func() {
+		file.AddBatch((*Batch)(nil))
+	})
+}
+
+func TestFile__AddIATBatchDoesNotMutateCaller(t *testing.T) {
+	iatBatch := mockIATBatch(t)
+
+	fileA := NewFile()
+	fileA.SetHeader(mockFileHeader())
+	fileA.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
+	fileA.AddIATBatch(iatBatch)
+
+	fileB := NewFile()
+	fileB.SetHeader(mockFileHeader())
+	fileB.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+	fileB.AddIATBatch(iatBatch)
+
+	require.Nil(t, iatBatch.Header.GetValidation(), "the caller's header was changed")
+
+	optsA := fileA.IATBatches[0].Header.GetValidation()
+	require.NotNil(t, optsA)
+	require.True(t, optsA.CustomTraceNumbers)
+	require.False(t, optsA.UnequalServiceClassCode)
+}

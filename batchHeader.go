@@ -280,6 +280,14 @@ func (bh *BatchHeader) Equal(other *BatchHeader) bool {
 
 // SetValidation stores ValidateOpts on the BatchHeader which are to be used to override
 // the default NACHA validation rules.
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (bh *BatchHeader) GetValidation() *ValidateOpts {
+	if bh == nil {
+		return nil
+	}
+	return bh.validateOpts
+}
+
 func (bh *BatchHeader) SetValidation(opts *ValidateOpts) {
 	if bh == nil {
 		return

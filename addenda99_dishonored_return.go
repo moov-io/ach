@@ -152,6 +152,14 @@ func (Addenda99Dishonored *Addenda99Dishonored) String() string {
 
 // SetValidation stores ValidateOpts on the Batch which are to be used to override
 // the default NACHA validation rules.
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (Addenda99Dishonored *Addenda99Dishonored) GetValidation() *ValidateOpts {
+	if Addenda99Dishonored == nil {
+		return nil
+	}
+	return Addenda99Dishonored.validateOpts
+}
+
 func (Addenda99Dishonored *Addenda99Dishonored) SetValidation(opts *ValidateOpts) {
 	if Addenda99Dishonored == nil {
 		return

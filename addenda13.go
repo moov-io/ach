@@ -137,6 +137,14 @@ func (addenda13 *Addenda13) Parse(record string) {
 	}
 }
 
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (a *Addenda13) GetValidation() *ValidateOpts {
+	if a == nil {
+		return nil
+	}
+	return a.validateOpts
+}
+
 func (a *Addenda13) SetValidation(opts *ValidateOpts) {
 	if a != nil {
 		a.validateOpts = opts

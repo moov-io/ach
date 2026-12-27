@@ -84,6 +84,14 @@ type BatchControl struct {
 	validateOpts *ValidateOpts
 }
 
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (bc *BatchControl) GetValidation() *ValidateOpts {
+	if bc == nil {
+		return nil
+	}
+	return bc.validateOpts
+}
+
 func (bc *BatchControl) SetValidation(opts *ValidateOpts) {
 	if bc == nil {
 		return
