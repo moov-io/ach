@@ -4271,3 +4271,70 @@ func TestFile__SetValidationAppliesToBatchesAndEntries(t *testing.T) {
 		require.NoError(t, file.Batches[0].Validate())
 	})
 }
+
+func TestFile__AddBatchKeepsBatchValidation(t *testing.T) {
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+
+	batch := mockBatchPPD(t)
+	batch.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
+	file.AddBatch(batch)
+
+	opts := file.Batches[0].(interface{ GetValidation() *ValidateOpts }).GetValidation()
+	require.NotNil(t, opts)
+	require.True(t, opts.CustomTraceNumbers)
+	require.False(t, opts.BypassCompanyIdentificationMatch)
+}
+
+func TestFile__AddIATBatchKeepsBatchValidation(t *testing.T) {
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+
+	iatBatch := mockIATBatch(t)
+	iatBatch.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
+	file.AddIATBatch(iatBatch)
+
+	opts := file.IATBatches[0].validateOpts
+	require.NotNil(t, opts)
+	require.True(t, opts.CustomTraceNumbers)
+	require.False(t, opts.BypassCompanyIdentificationMatch)
+}
+
+func TestFile__SegmentFileKeepsBatchValidation(t *testing.T) {
+	file := mockFilePPD(t)
+	file.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+
+	batch := file.Batches[0]
+	batch.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
+	batch.GetEntries()[0].TraceNumber = "123456789012345"
+
+	creditFile, debitFile, err := file.SegmentFile(nil)
+	require.NoError(t, err)
+
+	var segmented []Batcher
+	if creditFile != nil {
+		segmented = append(segmented, creditFile.Batches...)
+	}
+	if debitFile != nil {
+		segmented = append(segmented, debitFile.Batches...)
+	}
+	require.NotEmpty(t, segmented)
+
+	for i := range segmented {
+		opts := segmented[i].(interface{ GetValidation() *ValidateOpts }).GetValidation()
+		require.NotNil(t, opts, "batch %d", i)
+		require.True(t, opts.CustomTraceNumbers, "batch %d lost CustomTraceNumbers", i)
+		require.False(t, opts.UnequalServiceClassCode, "batch %d took the file options", i)
+	}
+}
+
+func TestFile__SetBatchValidationSkipsNilADVEntry(t *testing.T) {
+	batch := mockBatchADV(t)
+	batch.ADVEntries = append(batch.ADVEntries, nil)
+
+	require.NotPanics(t, func() {
+		setBatchValidation(batch, &ValidateOpts{UnequalServiceClassCode: true})
+	})
+}

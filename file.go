@@ -896,7 +896,7 @@ func (f *File) AddBatch(batch Batcher) []Batcher {
 	if batch == nil {
 		return f.Batches
 	}
-	if f.validateOpts != nil {
+	if f.validateOpts != nil && batchHasNoValidation(batch) {
 		setBatchValidation(batch, f.validateOpts)
 	}
 	if batch.Category() == CategoryNOC {
@@ -937,7 +937,7 @@ func (f *File) RemoveBatch(batch Batcher) {
 
 // AddIATBatch appends a IATBatch to the ach.File
 func (f *File) AddIATBatch(iatBatch IATBatch) []IATBatch {
-	if f.validateOpts != nil {
+	if f.validateOpts != nil && iatBatch.validateOpts == nil {
 		setIATBatchValidation(&iatBatch, f.validateOpts)
 	}
 	f.IATBatches = append(f.IATBatches, iatBatch)
@@ -1002,11 +1002,24 @@ func setBatchValidation(batch Batcher, opts *ValidateOpts) {
 		entry.setAddendaValidation(opts)
 	}
 	for _, entry := range batch.GetADVEntries() {
+		if entry == nil {
+			continue
+		}
 		entry.SetValidation(opts)
 		if entry.Addenda99 != nil {
 			entry.Addenda99.SetValidation(opts)
 		}
 	}
+}
+
+// batchHasNoValidation reports whether a batch carries no ValidateOpts of its
+// own. A batch which has its own options, such as the batches SegmentFile
+// clones, keeps them when it is added to a File which has options.
+func batchHasNoValidation(batch Batcher) bool {
+	if b, ok := batch.(interface{ GetValidation() *ValidateOpts }); ok {
+		return b.GetValidation() == nil
+	}
+	return false
 }
 
 // setIATBatchValidation stores opts on an IAT batch and on each record inside it.

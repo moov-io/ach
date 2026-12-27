@@ -351,6 +351,14 @@ func (batch *Batch) ValidateTotals() error {
 
 // SetValidation stores ValidateOpts on the Batch which are to be used to override
 // the default NACHA validation rules.
+// GetValidation returns the ValidateOpts stored on the batch, if any.
+func (batch *Batch) GetValidation() *ValidateOpts {
+	if batch == nil {
+		return nil
+	}
+	return batch.validateOpts
+}
+
 func (batch *Batch) SetValidation(opts *ValidateOpts) {
 	if batch == nil {
 		return
