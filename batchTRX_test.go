@@ -614,3 +614,13 @@ func testBatchTRXMixedDebitsAndCreditsServiceClassCode(t testing.TB) {
 func TestBatchTRXMixedDebitsAndCreditsServiceClassCode(t *testing.T) {
 	testBatchTRXMixedDebitsAndCreditsServiceClassCode(t)
 }
+
+func TestBatchTRX__UnequalAddendaCounts(t *testing.T) {
+	batch := mockBatchTRX(t)
+	batch.Entries[0].SetCATXAddendaRecords(2) // only one Addenda05 is present
+	batch.Entries[0].AddendaRecordIndicator = 1
+	require.ErrorContains(t, batch.Validate(), "AddendaCount")
+
+	batch.SetValidation(&ValidateOpts{UnequalAddendaCounts: true})
+	require.NoError(t, batch.Validate())
+}
