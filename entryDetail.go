@@ -304,8 +304,6 @@ func (ed *EntryDetail) String() string {
 	return buf.String()
 }
 
-// SetValidation stores ValidateOpts on the EntryDetail which are to be used to override
-// the default NACHA validation rules.
 // GetValidation returns the ValidateOpts stored on the record, if any.
 func (ed *EntryDetail) GetValidation() *ValidateOpts {
 	if ed == nil {
@@ -314,6 +312,8 @@ func (ed *EntryDetail) GetValidation() *ValidateOpts {
 	return ed.validateOpts
 }
 
+// SetValidation stores ValidateOpts on the EntryDetail which are to be used to override
+// the default NACHA validation rules.
 func (ed *EntryDetail) SetValidation(opts *ValidateOpts) {
 	if ed == nil {
 		return
