@@ -533,7 +533,11 @@ func (batch *Batch) build() error {
 		bcADV := NewADVBatchControl()
 		bcADV.validateOpts = batch.validateOpts
 		bcADV.ServiceClassCode = batch.Header.ServiceClassCode
+		// The ACH Operator Data isn't derived from the batch, so keep the one that was set
 		bcADV.ACHOperatorData = batch.Header.CompanyName
+		if batch.ADVControl != nil && batch.ADVControl.ACHOperatorData != "" {
+			bcADV.ACHOperatorData = batch.ADVControl.ACHOperatorData
+		}
 		bcADV.ODFIIdentification = batch.Header.ODFIIdentification
 		bcADV.BatchNumber = batch.Header.BatchNumber
 		bcADV.EntryAddendaCount = entryCount

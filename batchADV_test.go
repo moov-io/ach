@@ -281,3 +281,26 @@ func TestBatchADV_CheckTransactionCode(t *testing.T) {
 	created.AddADVEntry(custom)
 	require.NoError(t, created.Create())
 }
+
+// TestBatchADV_BuildKeepsACHOperatorData ensures rebuilding doesn't replace the ACH Operator Data with the Company Name
+func TestBatchADV_BuildKeepsACHOperatorData(t *testing.T) {
+	batch := mockBatchADV(t)
+	require.Equal(t, batch.Header.CompanyName, batch.ADVControl.ACHOperatorData)
+
+	// longer than the 16 characters of Company Name
+	batch.ADVControl.ACHOperatorData = "ACH Operator 01234"
+	require.NoError(t, batch.Create())
+	require.Equal(t, "ACH Operator 01234", batch.ADVControl.ACHOperatorData)
+
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.Header.FileIDModifier = "A"
+	file.AddBatch(batch)
+	require.NoError(t, file.Create())
+
+	bs, err := json.Marshal(file)
+	require.NoError(t, err)
+	decoded, err := FileFromJSON(bs)
+	require.NoError(t, err)
+	require.Equal(t, "ACH Operator 01234", decoded.Batches[0].GetADVControl().ACHOperatorData)
+}
