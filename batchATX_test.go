@@ -572,6 +572,20 @@ func TestBatchATXValidTranCodeForServiceClassCode(t *testing.T) {
 	}
 }
 
+func TestBatchATX__ReturnTransactionCodes(t *testing.T) {
+	for _, code := range []int{CheckingReturnNOCCredit, SavingsReturnNOCCredit} {
+		entry := mockATXEntryDetail()
+		entry.TransactionCode = code
+		entry.Category = CategoryReturn
+		entry.Addenda05 = nil
+		entry.Addenda99 = mockAddenda99()
+
+		batch := NewBatchATX(mockBatchATXHeader())
+		batch.AddEntry(entry)
+		require.NoError(t, batch.Create())
+	}
+}
+
 func TestBatchATX__UnequalAddendaCounts(t *testing.T) {
 	batch := mockBatchATX(t)
 	batch.Entries[0].SetCATXAddendaRecords(2) // only one Addenda05 is present
