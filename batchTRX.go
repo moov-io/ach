@@ -108,10 +108,12 @@ func (batch *BatchTRX) InvalidEntries() []InvalidEntry {
 				})
 			}
 		} else if len(entry.Addenda05) != addendaRecords {
-			out = append(out, InvalidEntry{
-				Entry: entry,
-				Error: batch.Error("AddendaCount", NewErrBatchExpectedAddendaCount(len(entry.Addenda05), addendaRecords)),
-			})
+			if batch.validateOpts == nil || !batch.validateOpts.UnequalAddendaCounts {
+				out = append(out, InvalidEntry{
+					Entry: entry,
+					Error: batch.Error("AddendaCount", NewErrBatchExpectedAddendaCount(len(entry.Addenda05), addendaRecords)),
+				})
+			}
 		}
 		// Verify the Amount is valid for SEC code and TransactionCode
 		if err := batch.ValidAmountForCodes(entry); err != nil {
