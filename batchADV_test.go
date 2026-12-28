@@ -20,6 +20,7 @@ package ach
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -303,4 +304,22 @@ func TestBatchADV_BuildKeepsACHOperatorData(t *testing.T) {
 	decoded, err := FileFromJSON(bs)
 	require.NoError(t, err)
 	require.Equal(t, "ACH Operator 01234", decoded.Batches[0].GetADVControl().ACHOperatorData)
+}
+
+// TestBatchADV_ACHOperatorDataLength ensures operator data that doesn't fit is rejected instead of truncated
+func TestBatchADV_ACHOperatorDataLength(t *testing.T) {
+	batch := mockBatchADV(t)
+
+	batch.ADVControl.ACHOperatorData = strings.Repeat("A", 19)
+	require.NoError(t, batch.Create())
+
+	batch.ADVControl.ACHOperatorData = strings.Repeat("A", 20)
+	require.ErrorContains(t, batch.Create(), ErrExceedsFieldLength.Error())
+
+	// a long Company Name is cut to fit, as it's not operator data that was set
+	batch = mockBatchADV(t)
+	batch.ADVControl.ACHOperatorData = ""
+	batch.Header.CompanyName = strings.Repeat("B", 25)
+	require.NoError(t, batch.Create())
+	require.Equal(t, strings.Repeat("B", 19), batch.ADVControl.ACHOperatorData)
 }

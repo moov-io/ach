@@ -534,7 +534,11 @@ func (batch *Batch) build() error {
 		bcADV.validateOpts = batch.validateOpts
 		bcADV.ServiceClassCode = batch.Header.ServiceClassCode
 		// The ACH Operator Data isn't derived from the batch, so keep the one that was set
+		// Company Name is cut to the width of the field when it stands in for the operator data
 		bcADV.ACHOperatorData = batch.Header.CompanyName
+		if name := []rune(batch.Header.CompanyName); len(name) > 19 {
+			bcADV.ACHOperatorData = string(name[:19])
+		}
 		if batch.ADVControl != nil && batch.ADVControl.ACHOperatorData != "" {
 			bcADV.ACHOperatorData = batch.ADVControl.ACHOperatorData
 		}

@@ -163,6 +163,9 @@ func (bc *ADVBatchControl) Validate() error {
 	if err := bc.isServiceClass(bc.ServiceClassCode); err != nil {
 		return fieldError("ServiceClassCode", err, strconv.Itoa(bc.ServiceClassCode))
 	}
+	if utf8.RuneCountInString(bc.ACHOperatorData) > 19 {
+		return fieldError("ACHOperatorData", ErrExceedsFieldLength, bc.ACHOperatorData)
+	}
 
 	if bc.validateOpts == nil || !bc.validateOpts.AllowSpecialCharacters {
 		if err := bc.isAlphanumeric(bc.ACHOperatorData); err != nil {
