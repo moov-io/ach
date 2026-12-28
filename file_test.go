@@ -4183,3 +4183,31 @@ func TestFileFromJSONWith__CustomReturnCodes(t *testing.T) {
 		require.NoError(t, addenda99.Validate())
 	})
 }
+
+func TestFileFromJSON__ReturnsAndCorrections(t *testing.T) {
+	cases := []struct {
+		path         string
+		returns, noc int
+	}{
+		{filepath.Join("test", "testdata", "return-WEB.ach"), 2, 0},
+		{filepath.Join("test", "testdata", "cor-example.ach"), 0, 1},
+		{filepath.Join("test", "testdata", "ppd-debit.ach"), 0, 0},
+	}
+	for _, tc := range cases {
+		t.Run(filepath.Base(tc.path), func(t *testing.T) {
+			read, err := ReadFile(tc.path)
+			require.NoError(t, err)
+			require.Len(t, read.ReturnEntries, tc.returns)
+			require.Len(t, read.NotificationOfChange, tc.noc)
+
+			bs, err := json.Marshal(read)
+			require.NoError(t, err)
+
+			file, err := FileFromJSON(bs)
+			require.NoError(t, err)
+			require.Len(t, file.Batches, len(read.Batches))
+			require.Len(t, file.ReturnEntries, tc.returns)
+			require.Len(t, file.NotificationOfChange, tc.noc)
+		})
+	}
+}
