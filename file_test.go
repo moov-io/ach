@@ -4400,6 +4400,7 @@ func TestFile__SetValidationSkipsNilBatch(t *testing.T) {
 	require.NotPanics(t, func() {
 		file.AddBatch((*Batch)(nil))
 	})
+	require.Len(t, file.Batches, 1, "the nil batch must not be appended")
 }
 
 func TestFile__AddIATBatchDoesNotMutateCaller(t *testing.T) {
@@ -4416,6 +4417,10 @@ func TestFile__AddIATBatchDoesNotMutateCaller(t *testing.T) {
 	fileB.AddIATBatch(iatBatch)
 
 	require.Nil(t, iatBatch.Header.GetValidation(), "the caller's header was changed")
+	require.Nil(t, iatBatch.Control.GetValidation(), "the caller's control was changed")
+	for i, entry := range iatBatch.Entries {
+		require.Nil(t, entry.GetValidation(), "the caller's entry %d was changed", i)
+	}
 
 	optsA := fileA.IATBatches[0].Header.GetValidation()
 	require.NotNil(t, optsA)
