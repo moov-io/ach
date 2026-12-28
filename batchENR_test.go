@@ -381,7 +381,7 @@ func TestBatchENR__PaymentInformationConsumerName(t *testing.T) {
 		{name: "MARY ANN DOE", expected: `DOE*MARY AN`, parsed: "MARY AN DOE"},
 		{name: "CHRISTOPHER DOE", expected: `DOE*CHRISTO`, parsed: "CHRISTO DOE"},
 		{name: "JOSÉ WOLFESCHLEGELSTEIN", expected: `WOLFESCHLEGELST*JOSÉ`, parsed: "JOSÉ WOLFESCHLEGELST"},
-		{name: "DOE", expected: `DOE*`, parsed: " DOE"},
+		{name: "DOE", expected: `DOE*`, parsed: "DOE"},
 	}
 
 	for _, tc := range tests {

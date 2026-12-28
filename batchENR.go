@@ -222,7 +222,7 @@ func ParseENRPaymentInformation(addenda05 *Addenda05) (*ENRPaymentInformation, e
 
 	enrolleeClassificationCode := parts[7]
 
-	individualName := fmt.Sprintf("%s %s", parts[6], parts[5])
+	individualName := strings.TrimSpace(fmt.Sprintf("%s %s", parts[6], parts[5]))
 	if strings.EqualFold(enrolleeClassificationCode, "B") {
 		// Business Names can be fill two field lengths
 		individualName = fmt.Sprintf("%s%s", parts[5], parts[6])
