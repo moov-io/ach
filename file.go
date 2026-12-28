@@ -1035,7 +1035,10 @@ func batchHasNoValidation(batch Batcher) bool {
 	if b, ok := batch.(interface{ GetValidation() *ValidateOpts }); ok {
 		return b.GetValidation() == nil
 	}
-	return false
+	// A batch which cannot be asked, such as a type which wraps another
+	// Batcher, is treated as carrying none of its own. SetValidation is part
+	// of the Batcher interface, so the options can still be stored on it.
+	return true
 }
 
 // inheritValidation stores opts on a record which has none of its own.
@@ -1094,14 +1097,17 @@ func inheritADVEntryValidation(entry *ADVEntryDetail, opts *ValidateOpts) {
 }
 
 // inheritIATBatchValidation stores opts on the parts of an IAT batch which carry
-// none of their own. The batch is cloned first, because its records are shared
-// with the caller and storing options would otherwise change them.
+// none of their own.
+//
+// The batch's entries and addenda are the caller's records, so they are given
+// the options too. AddBatch does the same for the batches it is given, and
+// master shares the caller's records the same way, so the two add methods
+// behave alike.
 func inheritIATBatchValidation(iatBatch *IATBatch, opts *ValidateOpts) {
 	if iatBatch == nil || opts == nil || iatBatch.validateOpts != nil {
 		return
 	}
 
-	*iatBatch = cloneSegmentIATBatch(*iatBatch)
 	iatBatch.SetValidation(opts)
 
 	for _, entry := range iatBatch.Entries {

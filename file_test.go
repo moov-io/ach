@@ -4403,27 +4403,60 @@ func TestFile__SetValidationSkipsNilBatch(t *testing.T) {
 	require.Len(t, file.Batches, 1, "the nil batch must not be appended")
 }
 
-func TestFile__AddIATBatchDoesNotMutateCaller(t *testing.T) {
+// wrappedBatcher is a Batcher which wraps another one and does not expose
+// GetValidation, the way a caller's own type might.
+type wrappedBatcher struct{ Batcher }
+
+func TestFile__AddBatchInheritsValidationOnWrapper(t *testing.T) {
+	batch := mockBatchPPD(t)
+	wrapped := wrappedBatcher{Batcher: batch}
+
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+	file.AddBatch(wrapped)
+
+	// A batch which cannot be asked for its options is treated as carrying none
+	// of its own, so it picks up the file's options like any other batch.
+	require.Len(t, file.Batches, 1)
+	opts := batch.GetValidation()
+	require.NotNil(t, opts)
+	require.True(t, opts.BypassCompanyIdentificationMatch)
+}
+
+func TestFile__AddIATBatchSharesCallerRecords(t *testing.T) {
 	iatBatch := mockIATBatch(t)
 
-	fileA := NewFile()
-	fileA.SetHeader(mockFileHeader())
-	fileA.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
-	fileA.AddIATBatch(iatBatch)
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+	file.AddIATBatch(iatBatch)
 
-	fileB := NewFile()
-	fileB.SetHeader(mockFileHeader())
-	fileB.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
-	fileB.AddIATBatch(iatBatch)
+	// The file holds the caller's entries, so the options reach them. This is
+	// what master does and what AddBatch does, and it means a change the caller
+	// makes to a record afterwards shows up in the file.
+	require.Len(t, file.IATBatches, 1)
+	require.Len(t, iatBatch.Entries, 1)
+	require.Same(t, iatBatch.Entries[0], file.IATBatches[0].Entries[0])
+	require.NotNil(t, iatBatch.Entries[0].GetValidation())
 
-	require.Nil(t, iatBatch.Header.GetValidation(), "the caller's header was changed")
-	require.Nil(t, iatBatch.Control.GetValidation(), "the caller's control was changed")
-	for i, entry := range iatBatch.Entries {
-		require.Nil(t, entry.GetValidation(), "the caller's entry %d was changed", i)
-	}
+	iatBatch.Entries[0].Amount = 42
+	require.Equal(t, 42, file.IATBatches[0].Entries[0].Amount)
+}
 
-	optsA := fileA.IATBatches[0].Header.GetValidation()
-	require.NotNil(t, optsA)
-	require.True(t, optsA.CustomTraceNumbers)
-	require.False(t, optsA.UnequalServiceClassCode)
+func TestFile__AddBatchAndAddIATBatchTreatCallerRecordsAlike(t *testing.T) {
+	ppd := mockBatchPPD(t)
+	iat := mockIATBatch(t)
+
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+	file.AddBatch(ppd)
+	file.AddIATBatch(iat)
+
+	ppd.Entries[0].Amount = 42
+	iat.Entries[0].Amount = 42
+
+	require.Equal(t, 42, file.Batches[0].GetEntries()[0].Amount)
+	require.Equal(t, 42, file.IATBatches[0].Entries[0].Amount)
 }
