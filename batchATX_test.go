@@ -571,3 +571,17 @@ func TestBatchATXValidTranCodeForServiceClassCode(t *testing.T) {
 		t.Errorf("%T: %s", err, err)
 	}
 }
+
+func TestBatchATX__ReturnTransactionCodes(t *testing.T) {
+	for _, code := range []int{CheckingReturnNOCCredit, SavingsReturnNOCCredit} {
+		entry := mockATXEntryDetail()
+		entry.TransactionCode = code
+		entry.Category = CategoryReturn
+		entry.Addenda05 = nil
+		entry.Addenda99 = mockAddenda99()
+
+		batch := NewBatchATX(mockBatchATXHeader())
+		batch.AddEntry(entry)
+		require.NoError(t, batch.Create())
+	}
+}

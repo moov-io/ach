@@ -79,7 +79,8 @@ func (batch *BatchATX) InvalidEntries() []InvalidEntry {
 			})
 		}
 		switch entry.TransactionCode {
-		case CheckingZeroDollarRemittanceCredit, SavingsZeroDollarRemittanceCredit, CheckingReturnNOCCredit:
+		case CheckingZeroDollarRemittanceCredit, SavingsZeroDollarRemittanceCredit,
+			CheckingReturnNOCCredit, SavingsReturnNOCCredit:
 		default:
 			out = append(out, InvalidEntry{
 				Entry: entry,
