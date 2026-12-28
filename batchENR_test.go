@@ -371,6 +371,45 @@ func TestBatchENR__PaymentInformation(t *testing.T) {
 	})
 }
 
+func TestBatchENR__PaymentInformationConsumerName(t *testing.T) {
+	// The surname (up to 15 characters) and the first name (up to 7 characters) are always two fields.
+	tests := []struct {
+		name, expected, parsed string
+	}{
+		{name: "JOHN DOE", expected: `DOE*JOHN`, parsed: "JOHN DOE"},
+		{name: "MARY J DOE", expected: `DOE*MARY J`, parsed: "MARY J DOE"},
+		{name: "MARY ANN DOE", expected: `DOE*MARY AN`, parsed: "MARY AN DOE"},
+		{name: "CHRISTOPHER DOE", expected: `DOE*CHRISTO`, parsed: "CHRISTO DOE"},
+		{name: "JOSÉ WOLFESCHLEGELSTEIN", expected: `WOLFESCHLEGELST*JOSÉ`, parsed: "JOSÉ WOLFESCHLEGELST"},
+		{name: "DOE", expected: `DOE*`, parsed: " DOE"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			info := ENRPaymentInformation{
+				TransactionCode:            22,
+				RDFIIdentification:         "12200004",
+				CheckDigit:                 "3",
+				DFIAccountNumber:           "123987654321",
+				IndividualIdentification:   "777777777",
+				IndividualName:             tc.name,
+				EnrolleeClassificationCode: "0",
+			}
+			line := info.String()
+			require.Equal(t, `22*12200004*3*123987654321*777777777*`+tc.expected+`*0\`, line)
+
+			addenda05 := NewAddenda05()
+			addenda05.PaymentRelatedInformation = line
+			parsed, err := ParseENRPaymentInformation(addenda05)
+			require.NoError(t, err)
+
+			info.IndividualName = tc.parsed
+			require.Equal(t, info, *parsed)
+			require.Equal(t, line, parsed.String())
+		})
+	}
+}
+
 func TestBatchENR__PaymentInformationBusinessUTF8(t *testing.T) {
 	tests := []struct {
 		name     string

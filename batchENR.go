@@ -181,14 +181,14 @@ func (info ENRPaymentInformation) String() string {
 			individualName += strings.TrimSpace(fmt.Sprintf("%7.7s", string(runes[15:])))
 		}
 	} else {
-		// Format the Individual's name by Surname first
+		// The last word is the surname (up to 15 characters), the other words are the first name (up to 7 characters)
 		nameParts := strings.Fields(info.IndividualName)
 
-		if len(nameParts) > 1 {
-			// Surname comes fist
-			nameParts = append(nameParts[len(nameParts)-1:], nameParts[:len(nameParts)-1]...)
+		var surname string
+		if n := len(nameParts); n > 0 {
+			surname, nameParts = nameParts[n-1], nameParts[:n-1]
 		}
-		individualName = strings.Join(nameParts, "*")
+		individualName = first(15, surname) + "*" + first(7, strings.Join(nameParts, " "))
 	}
 
 	return fmt.Sprintf(`%v*%v*%v*%v*%v*%v*%v\`,
