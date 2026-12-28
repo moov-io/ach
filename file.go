@@ -488,8 +488,9 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 			return batch.Error("Invalid Batch", err, batch.Header.ID)
 		}
 
-		// Attach a batch with the correct type
-		f.Batches = append(f.Batches, ConvertBatchType(batch))
+		// Attach a batch with the correct type. AddBatch also lists it under ReturnEntries or
+		// NotificationOfChange, as when reading a Nacha formatted file.
+		f.AddBatch(ConvertBatchType(batch))
 	}
 
 	if err := json.Unmarshal(bs, &iatBatches); err != nil {
