@@ -1001,6 +1001,8 @@ func BenchmarkIATBatchCategory(b *testing.B) {
 // Number of Addenda Records. ACH Operators reject an entry when that number is wrong.
 func TestIATBatch__CreateAddendaRecords(t *testing.T) {
 	newBatch := func(t *testing.T) IATBatch {
+		t.Helper()
+
 		batch := mockIATBatch(t)
 		require.Equal(t, 7, batch.Entries[0].AddendaRecords)
 		batch.Entries[0].AddAddenda17(mockAddenda17())
@@ -1008,23 +1010,29 @@ func TestIATBatch__CreateAddendaRecords(t *testing.T) {
 		return batch
 	}
 
-	t.Run("counts optional addenda", func(t *testing.T) {
-		batch := newBatch(t)
-		require.NoError(t, batch.Create())
-		require.Equal(t, 9, batch.Entries[0].AddendaRecords)
-		require.Equal(t, "0009", batch.Entries[0].String()[12:16])
+	cases := []struct {
+		name string
+		opts *ValidateOpts
+		// expected Number of Addenda Records, before and after Addenda18 is removed
+		expected, afterRemoval int
+	}{
+		{name: "counts optional addenda", expected: 9, afterRemoval: 8},
+		{name: "UnequalAddendaCounts keeps the count", opts: &ValidateOpts{UnequalAddendaCounts: true}, expected: 7, afterRemoval: 7},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			batch := newBatch(t)
+			batch.SetValidation(tc.opts)
 
-		batch.Entries[0].Addenda18 = nil
-		require.NoError(t, batch.Create())
-		require.Equal(t, 8, batch.Entries[0].AddendaRecords)
-	})
+			require.NoError(t, batch.Create())
+			require.Equal(t, tc.expected, batch.Entries[0].AddendaRecords)
+			require.Equal(t, fmt.Sprintf("%04d", tc.expected), batch.Entries[0].String()[12:16])
 
-	t.Run("UnequalAddendaCounts keeps the count", func(t *testing.T) {
-		batch := newBatch(t)
-		batch.SetValidation(&ValidateOpts{UnequalAddendaCounts: true})
-		require.NoError(t, batch.Create())
-		require.Equal(t, 7, batch.Entries[0].AddendaRecords)
-	})
+			batch.Entries[0].Addenda18 = nil
+			require.NoError(t, batch.Create())
+			require.Equal(t, tc.afterRemoval, batch.Entries[0].AddendaRecords)
+		})
+	}
 }
 
 // testIATBatchValidateEntry validates EntryDetail
