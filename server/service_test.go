@@ -1026,14 +1026,20 @@ func TestService_InvalidCheckDigit(t *testing.T) {
 	})
 
 	// Options carried only on the batch do not survive the clone, because JSON
-	// does not carry them, so the plaintext writer falls back to the file's
-	// options and rejects the entry.
+	// does not carry them, so the copy falls back to the file's options and
+	// rejects the entry.
 	t.Run("BatchAllowsInvalidCheckDigit", func(t *testing.T) {
 		s, id := invalidCheckDigitService(t, nil, &ach.ValidateOpts{AllowInvalidCheckDigit: true})
 
 		_, err := s.GetFileContents(id, nil)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "check digit")
+
+		_, err = s.BalanceFile(id, mockOffset())
+		require.Error(t, err)
+
+		_, _, err = s.SegmentFileID(id, &ach.SegmentFileConfiguration{})
+		require.Error(t, err)
 	})
 
 	t.Run("NoOptions", func(t *testing.T) {
@@ -1041,6 +1047,8 @@ func TestService_InvalidCheckDigit(t *testing.T) {
 
 		require.Error(t, s.ValidateFile(id, nil))
 		_, err := s.GetFileContents(id, nil)
+		require.Error(t, err)
+		_, err = s.BalanceFile(id, mockOffset())
 		require.Error(t, err)
 		_, _, err = s.SegmentFileID(id, &ach.SegmentFileConfiguration{})
 		require.Error(t, err)
