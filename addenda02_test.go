@@ -18,6 +18,7 @@
 package ach
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/moov-io/base"
@@ -397,6 +398,10 @@ func testAddenda02TransactionDateInvalidDay(t testing.TB) {
 	err := addenda02.Validate()
 	if !base.Match(err, ErrValidDay) {
 		t.Errorf("%T: %s", err, err)
+	}
+	var fieldErr *FieldError
+	if !errors.As(err, &fieldErr) || fieldErr.Value != "39" {
+		t.Errorf("expected the invalid day 39 in the error, got %v", err)
 	}
 }
 
