@@ -419,25 +419,7 @@ func cloneFile(f *ach.File) (*ach.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("cloning file: %w", err)
 	}
-	// Remember the options each batch carried before they are replaced. JSON
-	// does not carry them, so the copy comes back with only the options the
-	// decode was given.
-	batchOpts := make([]*ach.ValidateOpts, len(f.Batches))
-	for i, batch := range f.Batches {
-		if b, ok := batch.(interface{ GetValidation() *ach.ValidateOpts }); ok {
-			batchOpts[i] = b.GetValidation()
-		}
-	}
-
 	// Restore original validation options (or clear the SkipAll we used for cloning)
 	cloned.SetValidation(f.GetValidation())
-
-	// A batch which carried options of its own keeps them, the same way
-	// AddBatch leaves a batch with its own options alone.
-	for i, opts := range batchOpts {
-		if opts != nil && i < len(cloned.Batches) {
-			cloned.Batches[i].SetValidation(opts)
-		}
-	}
 	return cloned, nil
 }
