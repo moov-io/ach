@@ -223,7 +223,7 @@ func (addenda02 *Addenda02) Validate() error {
 		return fieldError("TransactionDate", ErrValidMonth, mm)
 	}
 	if err := addenda02.isDay(mm, dd); err != nil {
-		return fieldError("TransactionDate", ErrValidDay, mm)
+		return fieldError("TransactionDate", ErrValidDay, dd)
 	}
 
 	return nil
