@@ -2,6 +2,10 @@
 
 Please refer to the [Github Releases](https://github.com/moov-io/ach/releases) page for future updates.
 
+IMPROVEMENTS
+
+- file: SetValidation now applies to the batches and entries a file already holds, not only to its header. The HTTP server clones files with SetValidation, so /files/{id}/contents, /files/{id}/balance and /files/{id}/segment now validate the entries of a stored file. A file that only passes because its batches were skipping validation can start returning an error from those endpoints.
+
 ## v1.70.0 (Released 2026-12-02)
 
 IMPROVEMENTS
