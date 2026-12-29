@@ -997,6 +997,36 @@ func BenchmarkIATBatchCategory(b *testing.B) {
 	}
 }
 
+// TestIATBatch__CreateAddendaRecords checks that Create counts the optional addenda in the entry's
+// Number of Addenda Records. ACH Operators reject an entry when that number is wrong.
+func TestIATBatch__CreateAddendaRecords(t *testing.T) {
+	newBatch := func(t *testing.T) IATBatch {
+		batch := mockIATBatch(t)
+		require.Equal(t, 7, batch.Entries[0].AddendaRecords)
+		batch.Entries[0].AddAddenda17(mockAddenda17())
+		batch.Entries[0].AddAddenda18(mockAddenda18())
+		return batch
+	}
+
+	t.Run("counts optional addenda", func(t *testing.T) {
+		batch := newBatch(t)
+		require.NoError(t, batch.Create())
+		require.Equal(t, 9, batch.Entries[0].AddendaRecords)
+		require.Equal(t, "0009", batch.Entries[0].String()[12:16])
+
+		batch.Entries[0].Addenda18 = nil
+		require.NoError(t, batch.Create())
+		require.Equal(t, 8, batch.Entries[0].AddendaRecords)
+	})
+
+	t.Run("UnequalAddendaCounts keeps the count", func(t *testing.T) {
+		batch := newBatch(t)
+		batch.SetValidation(&ValidateOpts{UnequalAddendaCounts: true})
+		require.NoError(t, batch.Create())
+		require.Equal(t, 7, batch.Entries[0].AddendaRecords)
+	})
+}
+
 // testIATBatchValidateEntry validates EntryDetail
 func testIATBatchValidateEntry(t testing.TB) {
 	mockBatch := mockIATBatch(t)
