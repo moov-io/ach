@@ -986,6 +986,8 @@ func invalidCheckDigitService(t *testing.T, fileOpts, batchOpts *ach.ValidateOpt
 	file.SetValidation(fileOpts)
 	if batchOpts != nil {
 		file.Batches[0].SetValidation(batchOpts)
+		// The entry checks its own check digit with its own options.
+		entries[0].SetValidation(batchOpts)
 	}
 
 	repository := NewRepositoryInMemory(testTTLDuration, nil)
@@ -1025,21 +1027,25 @@ func TestService_InvalidCheckDigit(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	// Options carried only on the batch do not survive the clone, because JSON
-	// does not carry them, so the copy falls back to the file's options and
-	// rejects the entry.
-	t.Run("BatchAllowsInvalidCheckDigit", func(t *testing.T) {
+	// Options on the batch and the entry make a valid stored file, and JSON
+	// does not carry them, so cloneFile has to put them back for the calls
+	// below to keep working.
+	t.Run("BatchAndEntryAllowInvalidCheckDigit", func(t *testing.T) {
 		s, id := invalidCheckDigitService(t, nil, &ach.ValidateOpts{AllowInvalidCheckDigit: true})
 
-		_, err := s.GetFileContents(id, nil)
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "check digit")
+		require.NoError(t, s.ValidateFile(id, nil))
+
+		r, err := s.GetFileContents(id, nil)
+		require.NoError(t, err)
+		bs, err := io.ReadAll(r)
+		require.NoError(t, err)
+		require.NotEmpty(t, bs)
 
 		_, err = s.BalanceFile(id, mockOffset())
-		require.Error(t, err)
+		require.NoError(t, err)
 
 		_, _, err = s.SegmentFileID(id, &ach.SegmentFileConfiguration{})
-		require.Error(t, err)
+		require.NoError(t, err)
 	})
 
 	t.Run("NoOptions", func(t *testing.T) {

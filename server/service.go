@@ -421,5 +421,31 @@ func cloneFile(f *ach.File) (*ach.File, error) {
 	}
 	// Restore original validation options (or clear the SkipAll we used for cloning)
 	cloned.SetValidation(f.GetValidation())
+	restoreBatchValidation(cloned, f)
 	return cloned, nil
+}
+
+// restoreBatchValidation copies options set on single batches and entries,
+// which JSON does not carry, so a file whose options live below the file keeps
+// them after a clone.
+func restoreBatchValidation(cloned, original *ach.File) {
+	for i, batch := range original.Batches {
+		if i >= len(cloned.Batches) {
+			return
+		}
+		if b, ok := batch.(interface{ GetValidation() *ach.ValidateOpts }); ok {
+			if opts := b.GetValidation(); opts != nil {
+				cloned.Batches[i].SetValidation(opts)
+			}
+		}
+		entries := cloned.Batches[i].GetEntries()
+		for j, entry := range batch.GetEntries() {
+			if j >= len(entries) {
+				break
+			}
+			if opts := entry.GetValidation(); opts != nil {
+				entries[j].SetValidation(opts)
+			}
+		}
+	}
 }
