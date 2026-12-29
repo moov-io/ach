@@ -1,6 +1,25 @@
-## Future Releases
+## v1.72.3 (Released 2026-12-29)
 
-Please refer to the [Github Releases](https://github.com/moov-io/ach/releases) page for future updates.
+BUG FIXES
+
+- Keep the OFAC screening indicators when reading IAT entries ([#2117](https://github.com/moov-io/ach/pull/2117)).
+- Allow returns of DNE entries ([#2118](https://github.com/moov-io/ach/pull/2118)).
+- Guard a nil Addenda02 in BatchMTE.InvalidEntries ([#2119](https://github.com/moov-io/ach/pull/2119)).
+- Apply ValidateOpts to Addenda99 records read from JSON ([#2121](https://github.com/moov-io/ach/pull/2121)).
+- Honor UnequalAddendaCounts in ATX and TRX batches ([#2122](https://github.com/moov-io/ach/pull/2122)).
+- Accept savings returns in ATX batches ([#2123](https://github.com/moov-io/ach/pull/2123)).
+- Keep the ACH Operator Data when building an ADV batch ([#2127](https://github.com/moov-io/ach/pull/2127)).
+- Write consumer names in ENR addenda as two fields ([#2129](https://github.com/moov-io/ach/pull/2129)).
+- List returns and corrections when reading a file from JSON ([#2130](https://github.com/moov-io/ach/pull/2130)).
+- Report the invalid day in Addenda02 transaction dates ([#2131](https://github.com/moov-io/ach/pull/2131)).
+
+BUILD
+
+- Update github.com/moov-io/base to v0.69.4.
+
+## Earlier releases
+
+Releases after v1.70.0 and before v1.72.3 are listed on the [GitHub Releases](https://github.com/moov-io/ach/releases) page.
 
 ## v1.70.0 (Released 2026-12-02)
 
