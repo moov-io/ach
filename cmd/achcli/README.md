@@ -151,7 +151,7 @@ Use `-fix` to modify ACH files. Currently supports updating the Effective Entry 
 achcli -fix -update-eed=260102 input.ach
 ```
 
-It does not change the header of an IAT batch. The value uses the Nacha date format `YYMMDD`. When writing a Nacha file, the command returns an error if the value is not a valid date, unless validation is skipped with `-skip-validation` or `skipAll`. If validation is skipped, the command cuts a longer value to 6 characters. It creates a fixed file and outputs its path.
+It does not change the header of an IAT batch. The value uses the Nacha date format `YYMMDD`. When writing a Nacha file, the command returns an error if the value is not a valid date. A blank value (only spaces) is accepted. These options skip the date check: `-skip-validation`, `skipAll` and `bypassBatchValidation` in the `-validate` file. If the date check is skipped, the command cuts a longer value to 6 characters. It creates a fixed file and outputs its path.
 
 ## Examples
 

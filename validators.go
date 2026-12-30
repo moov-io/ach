@@ -130,7 +130,11 @@ func (v *validator) validateSimpleDate(s string) string {
 
 // checkEffectiveEntryDate accepts an empty or blank value because the field is not mandatory.
 // Other values must be valid YYMMDD dates. FileFromJSON converts other date formats to YYMMDD before it validates the header.
-func checkEffectiveEntryDate(s string) error {
+// SkipAll and BypassBatchValidation disable this check.
+func checkEffectiveEntryDate(s string, opts *ValidateOpts) error {
+	if opts != nil && (opts.SkipAll || opts.BypassBatchValidation) {
+		return nil
+	}
 	if strings.TrimSpace(s) == "" {
 		return nil
 	}

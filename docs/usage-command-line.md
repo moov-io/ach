@@ -170,7 +170,7 @@ The command checks the input file and its reversal. If one of them is not valid,
 
 ## Fix a file
 
-The `-fix` flag changes a file. The `-update-eed` flag sets a new `EffectiveEntryDate` in each batch header. It does not change the header of an IAT batch. Use the Nacha date format `YYMMDD`. When writing a Nacha file, the command returns an error if the value is not a valid date, unless validation is skipped with `-skip-validation` or `skipAll`. If validation is skipped, the command cuts a longer value to 6 characters. The command writes the changed file next to the input file and prints its path.
+The `-fix` flag changes a file. The `-update-eed` flag sets a new `EffectiveEntryDate` in each batch header. It does not change the header of an IAT batch. Use the Nacha date format `YYMMDD`. When writing a Nacha file, the command returns an error if the value is not a valid date. A blank value (only spaces) is accepted. These options skip the date check: `-skip-validation`, `skipAll` and `bypassBatchValidation` in the `-validate` file. If the date check is skipped, the command cuts a longer value to 6 characters. The command writes the changed file next to the input file and prints its path.
 
 ```
 $ achcli -fix -update-eed=261215 input.ach
