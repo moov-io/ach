@@ -128,6 +128,20 @@ func (v *validator) validateSimpleDate(s string) string {
 	return s
 }
 
+// checkEffectiveEntryDate accepts an empty or blank value because the field is not mandatory.
+// Other values must be valid YYMMDD dates. FileFromJSON converts other date formats to YYMMDD before it validates the header.
+func checkEffectiveEntryDate(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return nil
+	}
+	if len(s) == 6 && strings.Trim(s, "0123456789") == "" {
+		if _, err := time.Parse("060102", s); err == nil {
+			return nil
+		}
+	}
+	return fieldError("EffectiveEntryDate", errors.New("must be a valid YYMMDD date"), s)
+}
+
 var (
 	// hhmmRegex defines a regex for all valid 24-hour clock timestamps.
 	// Format: HHmm (H=hour, m=minute) - (first H can only be 0, 1, or 2)

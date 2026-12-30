@@ -338,6 +338,9 @@ func (bh *BatchHeader) Validate() error {
 			return fieldError("CompanyEntryDescription", err, bh.CompanyEntryDescription)
 		}
 	}
+	if err := checkEffectiveEntryDate(bh.EffectiveEntryDate); err != nil {
+		return err
+	}
 	return nil
 }
 

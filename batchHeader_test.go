@@ -18,6 +18,8 @@
 package ach
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -614,4 +616,66 @@ func TestBatchHeader__SkipBatchHeaderCompanyValidation(t *testing.T) {
 	if err != nil {
 		t.Errorf("Expected validation to pass with SkipBatchHeaderCompanyValidation, got error: %v", err)
 	}
+}
+
+func TestBatchHeaders__ValidateEffectiveEntryDate(t *testing.T) {
+	cases := []struct {
+		date  string
+		valid bool
+	}{
+		{"261231", true},
+		{"240229", true},
+		{"", true},
+		{"      ", true},
+		{"2018-10-09T00:00:00Z", false},
+		{"991399", false},
+		{"250229", false},
+		{"260431", false},
+		{"260100", false},
+		{"20251224", false},
+		{"abcdef", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.date, func(t *testing.T) {
+			bh := mockBatchHeader()
+			bh.EffectiveEntryDate = tc.date
+			iat := mockIATBatchHeaderFF()
+			iat.EffectiveEntryDate = tc.date
+
+			f := mockFilePPD(t)
+			f.Batches[0].GetHeader().EffectiveEntryDate = tc.date
+			for name, err := range map[string]error{
+				"batch": bh.Validate(),
+				"iat":   iat.Validate(),
+				"file":  f.Validate(),
+			} {
+				if tc.valid {
+					require.NoError(t, err, name)
+				} else {
+					require.Error(t, err, name)
+					require.Contains(t, err.Error(), "EffectiveEntryDate", name)
+				}
+			}
+		})
+	}
+
+	// FileFromJSON converts other date formats to YYMMDD before validation.
+	bs, err := os.ReadFile(filepath.Join("test", "testdata", "ppd-valid.json"))
+	require.NoError(t, err)
+	f, err := FileFromJSON(bs)
+	require.NoError(t, err)
+	require.Equal(t, "181009", f.Batches[0].GetHeader().EffectiveEntryDate)
+
+	invalid := strings.Replace(string(bs), `"2018-10-09T00:00:00Z"`, `"991399"`, 1)
+	_, err = FileFromJSON([]byte(invalid))
+	require.ErrorContains(t, err, "EffectiveEntryDate")
+
+	enr := mockBatchHeader()
+	enr.StandardEntryClassCode = ENR
+	enr.CompanyEntryDescription = "AUTOENROLL"
+	enr.EffectiveEntryDate = "991399"
+	require.ErrorContains(t, enr.Validate(), "EffectiveEntryDate")
+	enr.EffectiveEntryDate = ""
+	require.NoError(t, enr.Validate())
+	require.Equal(t, "      ", enr.EffectiveEntryDateField())
 }

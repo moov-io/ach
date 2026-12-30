@@ -484,6 +484,10 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 			continue
 		}
 
+		// Convert other date formats to YYMMDD before build validates the header.
+		if t, err := datetimeParse(batch.Header.EffectiveEntryDate); err == nil {
+			batch.Header.EffectiveEntryDate = t.Format("060102")
+		}
 		if err := batch.build(); err != nil {
 			return batch.Error("Invalid Batch", err, batch.Header.ID)
 		}
@@ -516,6 +520,9 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 			e.Addenda99.SetValidation(f.validateOpts)
 		}
 
+		if t, err := datetimeParse(iatBatch.Header.EffectiveEntryDate); err == nil {
+			iatBatch.Header.EffectiveEntryDate = t.Format("060102")
+		}
 		if err := iatBatch.build(); err != nil {
 			return iatBatch.Error("from JSON", err)
 		}
