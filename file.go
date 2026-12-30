@@ -1921,10 +1921,16 @@ func cloneSegmentADVEntryDetail(entry *ADVEntryDetail) *ADVEntryDetail {
 // are set. If not, it returns the File options. Create on the new batch then uses
 // the same validation bypasses as the source, for example SkipAll or BypassBatchValidation.
 func (f *File) segmentValidateOpts(batchOpts *ValidateOpts) *ValidateOpts {
-	if batchOpts != nil {
-		return batchOpts
+	if batchOpts == nil {
+		return f.validateOpts
 	}
-	return f.validateOpts
+	if f.validateOpts != nil && (f.validateOpts.SkipAll || f.validateOpts.BypassBatchValidation) {
+		opts := *batchOpts
+		opts.SkipAll = opts.SkipAll || f.validateOpts.SkipAll
+		opts.BypassBatchValidation = opts.BypassBatchValidation || f.validateOpts.BypassBatchValidation
+		return &opts
+	}
+	return batchOpts
 }
 
 // segmentBatchOpts returns the validation options of the source batch, or nil.
