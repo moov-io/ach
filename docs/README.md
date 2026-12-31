@@ -8,7 +8,7 @@ Moov ACH implements a file reader and writer written in Go along with an HTTP AP
 
 ## Getting Help
 
-If you have ACH-specific questions, NACHA (National Automated Clearing House Association) has their [complete specification](docs/2013-Corporate-Rules-and-Guidelines.pdf) for all file formats and message types.
+If you have ACH-specific questions, NACHA (National Automated Clearing House Association) has their [complete specification](2013-Corporate-Rules-and-Guidelines.pdf) for all file formats and message types.
 
  channel | info
  ------- | -------
