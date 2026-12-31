@@ -1,3 +1,13 @@
+## v1.72.4 (Released 2026-12-31)
+
+BUG FIXES
+
+- Keep batches from different ODFIs separate when Flatten processes a company name that contains non-ASCII characters ([#2135](https://github.com/moov-io/ach/pull/2135)).
+
+IMPROVEMENTS
+
+- Make Flatten faster for files that have many batches ([#2136](https://github.com/moov-io/ach/pull/2136)).
+
 ## v1.72.3 (Released 2026-12-29)
 
 BUG FIXES
