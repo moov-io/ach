@@ -18,6 +18,7 @@
 package ach
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -149,6 +150,9 @@ type MergeDirOptions struct {
 	// ValidateOptsExtension is a setting to check the filesystem for files containing
 	// JSON representations of ValidateOpts for each ACH file encountered.
 	// The value should be the file extension for ValidateOpts files.
+	//
+	// ACH files without a ValidateOpts file are read with the default validation. MergeDir returns
+	// an error if a ValidateOpts file exists but can't be read or isn't valid JSON.
 	ValidateOptsExtension string
 
 	// ParseWorkers is the concurrent number of ACH file reader/parser goroutines.
@@ -392,7 +396,10 @@ func readFileForMerging(ctx context.Context, discoveredPaths <-chan string, merg
 			}
 
 			// Load any ValidateOpts that exist and read the file
-			validateOpts := readValidateOptsFromFile(path, opts)
+			validateOpts, err := readValidateOptsFromFile(path, opts)
+			if err != nil {
+				return fmt.Errorf("reading ValidateOpts for %s failed: %w", path, err)
+			}
 			file, err := readFile(opts.FS, path, as, validateOpts)
 			if err != nil {
 				return fmt.Errorf("reading %s failed: %w", path, err)
@@ -413,28 +420,36 @@ func readFileForMerging(ctx context.Context, discoveredPaths <-chan string, merg
 	}
 }
 
-func readValidateOptsFromFile(path string, opts *MergeDirOptions) *ValidateOpts {
-	if opts.ValidateOptsExtension != "" {
-		where := strings.TrimSuffix(path, filepath.Ext(path)) + opts.ValidateOptsExtension
-
-		var fd fs.File
-		var err error
-
-		if opts.FS != nil {
-			fd, err = opts.FS.Open(where)
-		} else {
-			fd, err = os.Open(where)
-		}
-		if err != nil {
-			return nil
-		}
-		defer fd.Close()
-
-		var v ValidateOpts
-		json.NewDecoder(fd).Decode(&v)
-		return &v
+// readValidateOptsFromFile returns the ValidateOpts stored next to path, or nil when there is no such file.
+// A file that can't be read is an error, because its options would otherwise be dropped without notice.
+func readValidateOptsFromFile(path string, opts *MergeDirOptions) (*ValidateOpts, error) {
+	if opts.ValidateOptsExtension == "" {
+		return nil, nil
 	}
-	return nil
+	where := strings.TrimSuffix(path, filepath.Ext(path)) + opts.ValidateOptsExtension
+
+	var bs []byte
+	var err error
+	if opts.FS != nil {
+		bs, err = fs.ReadFile(opts.FS, where)
+	} else {
+		bs, err = os.ReadFile(where)
+	}
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	var v ValidateOpts
+	if len(bytes.TrimSpace(bs)) == 0 {
+		return &v, nil // an empty file sets no options
+	}
+	if err := json.Unmarshal(bs, &v); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", where, err)
+	}
+	return &v, nil
 }
 
 func readFile(fsys fs.FS, path string, as FileAcceptance, validateOpts *ValidateOpts) (*File, error) {
