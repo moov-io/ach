@@ -440,6 +440,75 @@ func TestFlatten_DifferentODFIsStaySeparate(t *testing.T) {
 	})
 }
 
+func TestFlatten_DuplicateOfMergedTraceNumberStaysSeparate(t *testing.T) {
+	// The first two batches are merged. The third one repeats a trace number that the
+	// flattened batch only has since that merge.
+	sequences := []int{1, 2, 2}
+
+	t.Run("batch", func(t *testing.T) {
+		flat, err := Flatten(mockFileWithPPDBatches(t, sequences...))
+		require.NoError(t, err)
+		require.Len(t, flat.Batches, 2)
+		require.Len(t, flat.Batches[0].GetEntries(), 2)
+		require.Len(t, flat.Batches[1].GetEntries(), 1)
+	})
+
+	t.Run("IAT batch", func(t *testing.T) {
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		for _, seq := range sequences {
+			b := NewIATBatch(mockIATBatchHeaderFF())
+			ed := mockIATEntryDetailWithAddendas()
+			ed.SetTraceNumber(b.Header.ODFIIdentification, seq)
+			b.AddEntry(ed)
+			require.NoError(t, b.Create())
+			file.AddIATBatch(b)
+		}
+		require.NoError(t, file.Create())
+
+		flat, err := Flatten(file)
+		require.NoError(t, err)
+		require.Len(t, flat.IATBatches, 2)
+		require.Len(t, flat.IATBatches[0].Entries, 2)
+		require.Len(t, flat.IATBatches[1].Entries, 1)
+	})
+}
+
+// mockFileWithPPDBatches creates a file with one single-entry batch for each trace number sequence
+func mockFileWithPPDBatches(t testing.TB, sequences ...int) *File {
+	t.Helper()
+
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	for _, seq := range sequences {
+		b := NewBatchPPD(mockBatchPPDHeader())
+		ed := mockPPDEntryDetail()
+		ed.SetTraceNumber(b.Header.ODFIIdentification, seq)
+		b.AddEntry(ed)
+		require.NoError(t, b.Create())
+		file.AddBatch(b)
+	}
+	require.NoError(t, file.Create())
+	return file
+}
+
+func BenchmarkFlatten_ManyBatches(b *testing.B) {
+	for _, n := range []int{1000, 2000, 4000, 8000} {
+		sequences := make([]int, n)
+		for i := range sequences {
+			sequences[i] = i + 1
+		}
+		file := mockFileWithPPDBatches(b, sequences...)
+
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				_, err := Flatten(file)
+				require.NoError(b, err)
+			}
+		})
+	}
+}
+
 func TestFlattenFile_PreserveBatchNumbers(t *testing.T) {
 	cases := []struct {
 		fixture   string
