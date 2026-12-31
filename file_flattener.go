@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 )
 
 var (
@@ -155,10 +156,13 @@ type mergeableBatcher struct {
 }
 
 // Batch header excluding the batch number, which isn't important to preserve
-func (b mergeableBatcher) GetHeaderSignature() string { return b.batcher.GetHeader().String()[:87] }
-func (b mergeableBatcher) GetBatch() interface{}      { return b.batcher }
-func (b mergeableBatcher) GetEntryCount() int         { return len(b.batcher.GetEntries()) }
-func (b mergeableBatcher) GetBatchNumber() int        { return b.batcher.GetHeader().BatchNumber }
+func (b mergeableBatcher) GetHeaderSignature() string {
+	bh := b.batcher.GetHeader()
+	return strings.TrimSuffix(bh.String(), bh.BatchNumberField())
+}
+func (b mergeableBatcher) GetBatch() interface{} { return b.batcher }
+func (b mergeableBatcher) GetEntryCount() int    { return len(b.batcher.GetEntries()) }
+func (b mergeableBatcher) GetBatchNumber() int   { return b.batcher.GetHeader().BatchNumber }
 
 func (b mergeableBatcher) GetTraceNumbers() map[string]bool {
 	if b.traceNumbers != nil {
@@ -240,10 +244,13 @@ type mergeableIATBatch struct {
 }
 
 // Batch header excluding the batch number, which isn't important to preserve
-func (b mergeableIATBatch) GetHeaderSignature() string { return b.iatBatch.Header.String()[:87] }
-func (b mergeableIATBatch) GetBatch() interface{}      { return *b.iatBatch }
-func (b mergeableIATBatch) GetEntryCount() int         { return len(b.iatBatch.Entries) }
-func (b mergeableIATBatch) GetBatchNumber() int        { return b.iatBatch.Header.BatchNumber }
+func (b mergeableIATBatch) GetHeaderSignature() string {
+	bh := b.iatBatch.Header
+	return strings.TrimSuffix(bh.String(), bh.BatchNumberField())
+}
+func (b mergeableIATBatch) GetBatch() interface{} { return *b.iatBatch }
+func (b mergeableIATBatch) GetEntryCount() int    { return len(b.iatBatch.Entries) }
+func (b mergeableIATBatch) GetBatchNumber() int   { return b.iatBatch.Header.BatchNumber }
 
 func (b mergeableIATBatch) GetTraceNumbers() map[string]bool {
 	if b.traceNumbers != nil {

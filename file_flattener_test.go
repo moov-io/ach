@@ -385,6 +385,60 @@ func TestFlatten_DifferentEffectiveDatesStaySeparate(t *testing.T) {
 	require.Len(t, flat.Batches, 2)
 }
 
+func TestFlatten_DifferentODFIsStaySeparate(t *testing.T) {
+	odfis := []string{"12104288", "12104289"} // only the last digit is different
+
+	t.Run("batch", func(t *testing.T) {
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		for i, odfi := range odfis {
+			bh := mockBatchPPDHeader()
+			bh.CompanyName = "CAFÉ" // longer in bytes than in characters
+			bh.ODFIIdentification = odfi
+			b := NewBatchPPD(bh)
+			ed := mockPPDEntryDetail()
+			ed.SetTraceNumber(odfi, i+1)
+			b.AddEntry(ed)
+			require.NoError(t, b.Create())
+			file.AddBatch(b)
+		}
+		require.NoError(t, file.Create())
+
+		flat, err := Flatten(file)
+		require.NoError(t, err)
+		require.Len(t, flat.Batches, 2)
+		for i, odfi := range odfis {
+			require.Equal(t, odfi, flat.Batches[i].GetHeader().ODFIIdentification)
+			require.Equal(t, file.Batches[i].GetEntries()[0].TraceNumber, flat.Batches[i].GetEntries()[0].TraceNumber)
+		}
+	})
+
+	t.Run("IAT batch", func(t *testing.T) {
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		for i, odfi := range odfis {
+			bh := mockIATBatchHeaderFF()
+			bh.OriginatorIdentification = "CAFÉ"
+			bh.ODFIIdentification = odfi
+			b := NewIATBatch(bh)
+			ed := mockIATEntryDetailWithAddendas()
+			ed.SetTraceNumber(odfi, i+1)
+			b.AddEntry(ed)
+			require.NoError(t, b.Create())
+			file.AddIATBatch(b)
+		}
+		require.NoError(t, file.Create())
+
+		flat, err := Flatten(file)
+		require.NoError(t, err)
+		require.Len(t, flat.IATBatches, 2)
+		for i, odfi := range odfis {
+			require.Equal(t, odfi, flat.IATBatches[i].Header.ODFIIdentification)
+			require.Equal(t, file.IATBatches[i].Entries[0].TraceNumber, flat.IATBatches[i].Entries[0].TraceNumber)
+		}
+	})
+}
+
 func TestFlattenFile_PreserveBatchNumbers(t *testing.T) {
 	cases := []struct {
 		fixture   string
