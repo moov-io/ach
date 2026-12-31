@@ -4184,6 +4184,283 @@ func TestFileFromJSONWith__CustomReturnCodes(t *testing.T) {
 	})
 }
 
+func TestFile__SetValidationAppliesToBatchesAndEntries(t *testing.T) {
+	t.Run("BypassCompanyIdentificationMatch", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Batches[0].GetControl().CompanyIdentification = "9999999999"
+
+		require.ErrorContains(t, file.Validate(), "CompanyIdentification")
+
+		file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+		require.NoError(t, file.Validate())
+	})
+
+	t.Run("UnequalServiceClassCode", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Batches[0].GetControl().ServiceClassCode = 200
+
+		require.ErrorContains(t, file.Validate(), "ServiceClassCode")
+
+		file.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+		require.NoError(t, file.Validate())
+	})
+
+	t.Run("CustomTraceNumbers", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Batches[0].GetEntries()[0].TraceNumber = "123456789012345"
+
+		require.ErrorContains(t, file.Validate(), "ODFIIdentificationField")
+
+		file.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
+		require.NoError(t, file.Validate())
+	})
+
+	t.Run("AllowInvalidCheckDigit", func(t *testing.T) {
+		file := mockFilePPD(t)
+		file.Batches[0].GetEntries()[0].CheckDigit = "0"
+
+		require.ErrorContains(t, file.Validate(), "check digit")
+
+		file.SetValidation(&ValidateOpts{AllowInvalidCheckDigit: true})
+		require.NoError(t, file.Validate())
+	})
+
+	t.Run("AllowSpecialCharactersAddenda", func(t *testing.T) {
+		file := mockFilePPD(t)
+		entry := file.Batches[0].GetEntries()[0]
+		addenda := mockAddenda05()
+		addenda.PaymentRelatedInformation = "Pa→yment"
+		entry.Addenda05 = []*Addenda05{addenda}
+
+		require.Error(t, entry.Addenda05[0].Validate())
+
+		file.SetValidation(&ValidateOpts{AllowSpecialCharacters: true})
+		require.NoError(t, entry.Addenda05[0].Validate())
+	})
+
+	t.Run("UnequalServiceClassCodeADV", func(t *testing.T) {
+		file := mockFileADV(t)
+		file.Batches[0].GetADVControl().ServiceClassCode = 200
+
+		require.ErrorContains(t, file.Validate(), "ServiceClassCode")
+
+		file.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+		require.NoError(t, file.Validate())
+	})
+
+	t.Run("UnequalServiceClassCodeIAT", func(t *testing.T) {
+		file := NewFile()
+		file.AddIATBatch(mockIATBatch(t))
+		file.IATBatches[0].Control.ServiceClassCode = 200
+
+		require.ErrorContains(t, file.IATBatches[0].Validate(), "ServiceClassCode")
+
+		file.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+		require.NoError(t, file.IATBatches[0].Validate())
+	})
+
+	t.Run("SetValidationBeforeAddBatch", func(t *testing.T) {
+		file := NewFile()
+		file.SetHeader(mockFileHeader())
+		file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+
+		batch := mockBatchPPD(t)
+		batch.GetControl().CompanyIdentification = "9999999999"
+		file.AddBatch(batch)
+
+		require.NoError(t, file.Batches[0].Validate())
+	})
+}
+
+func TestFile__AddBatchKeepsBatchValidation(t *testing.T) {
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+
+	batch := mockBatchPPD(t)
+	batch.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
+	file.AddBatch(batch)
+
+	opts := file.Batches[0].(interface{ GetValidation() *ValidateOpts }).GetValidation()
+	require.NotNil(t, opts)
+	require.True(t, opts.CustomTraceNumbers)
+	require.False(t, opts.BypassCompanyIdentificationMatch)
+}
+
+func TestFile__AddIATBatchKeepsBatchValidation(t *testing.T) {
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+
+	iatBatch := mockIATBatch(t)
+	iatBatch.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
+	file.AddIATBatch(iatBatch)
+
+	opts := file.IATBatches[0].validateOpts
+	require.NotNil(t, opts)
+	require.True(t, opts.CustomTraceNumbers)
+	require.False(t, opts.BypassCompanyIdentificationMatch)
+}
+
+func TestFile__SegmentFileKeepsBatchValidation(t *testing.T) {
+	file := mockFilePPD(t)
+	file.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+
+	batch := file.Batches[0]
+	batch.SetValidation(&ValidateOpts{CustomTraceNumbers: true})
+	batch.GetEntries()[0].TraceNumber = "123456789012345"
+
+	creditFile, debitFile, err := file.SegmentFile(nil)
+	require.NoError(t, err)
+
+	var segmented []Batcher
+	if creditFile != nil {
+		segmented = append(segmented, creditFile.Batches...)
+	}
+	if debitFile != nil {
+		segmented = append(segmented, debitFile.Batches...)
+	}
+	require.NotEmpty(t, segmented)
+
+	for i := range segmented {
+		opts := segmented[i].(interface{ GetValidation() *ValidateOpts }).GetValidation()
+		require.NotNil(t, opts, "batch %d", i)
+		require.True(t, opts.CustomTraceNumbers, "batch %d lost CustomTraceNumbers", i)
+		require.False(t, opts.UnequalServiceClassCode, "batch %d took the file options", i)
+	}
+}
+
+func TestFile__SetBatchValidationSkipsNilADVEntry(t *testing.T) {
+	batch := mockBatchADV(t)
+	batch.ADVEntries = append(batch.ADVEntries, nil)
+
+	require.NotPanics(t, func() {
+		setBatchValidation(batch, &ValidateOpts{UnequalServiceClassCode: true})
+	})
+}
+
+func TestFile__AddBatchKeepsEntryValidation(t *testing.T) {
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+
+	batch := mockBatchPPD(t)
+	entry := batch.GetEntries()[0]
+	entry.CheckDigit = "0"
+	entry.SetValidation(&ValidateOpts{AllowInvalidCheckDigit: true})
+	file.AddBatch(batch)
+
+	opts := file.Batches[0].GetEntries()[0].GetValidation()
+	require.NotNil(t, opts)
+	require.True(t, opts.AllowInvalidCheckDigit)
+
+	require.NoError(t, file.Create())
+	require.NoError(t, file.Validate())
+}
+
+func TestFile__SegmentFileKeepsEntryValidation(t *testing.T) {
+	file := mockFilePPD(t)
+	file.SetValidation(&ValidateOpts{UnequalServiceClassCode: true})
+
+	entry := file.Batches[0].GetEntries()[0]
+	entry.CheckDigit = "0"
+	entry.SetValidation(&ValidateOpts{AllowInvalidCheckDigit: true})
+	require.NoError(t, file.Validate())
+
+	creditFile, debitFile, err := file.SegmentFile(nil)
+	require.NoError(t, err)
+
+	var segmented []*EntryDetail
+	if creditFile != nil {
+		for _, batch := range creditFile.Batches {
+			segmented = append(segmented, batch.GetEntries()...)
+		}
+	}
+	if debitFile != nil {
+		for _, batch := range debitFile.Batches {
+			segmented = append(segmented, batch.GetEntries()...)
+		}
+	}
+	require.NotEmpty(t, segmented)
+	for i, entry := range segmented {
+		opts := entry.GetValidation()
+		require.NotNil(t, opts, "entry %d", i)
+		require.True(t, opts.AllowInvalidCheckDigit, "entry %d lost AllowInvalidCheckDigit", i)
+	}
+}
+
+func TestFile__SetValidationSkipsNilBatch(t *testing.T) {
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.Batches = []Batcher{(*Batch)(nil)}
+
+	require.NotPanics(t, func() {
+		file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+	})
+	require.NotPanics(t, func() {
+		file.AddBatch((*Batch)(nil))
+	})
+	require.Len(t, file.Batches, 1, "the nil batch must not be appended")
+}
+
+// wrappedBatcher is a Batcher which wraps another one and does not expose
+// GetValidation, the way a caller's own type might.
+type wrappedBatcher struct{ Batcher }
+
+func TestFile__AddBatchInheritsValidationOnWrapper(t *testing.T) {
+	batch := mockBatchPPD(t)
+	wrapped := wrappedBatcher{Batcher: batch}
+
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+	file.AddBatch(wrapped)
+
+	// A batch which cannot be asked for its options is treated as carrying none
+	// of its own, so it picks up the file's options like any other batch.
+	require.Len(t, file.Batches, 1)
+	opts := batch.GetValidation()
+	require.NotNil(t, opts)
+	require.True(t, opts.BypassCompanyIdentificationMatch)
+}
+
+func TestFile__AddIATBatchSharesCallerRecords(t *testing.T) {
+	iatBatch := mockIATBatch(t)
+
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+	file.AddIATBatch(iatBatch)
+
+	// The file holds the caller's entries, so the options reach them. This is
+	// what master does and what AddBatch does, and it means a change the caller
+	// makes to a record afterwards shows up in the file.
+	require.Len(t, file.IATBatches, 1)
+	require.Len(t, iatBatch.Entries, 1)
+	require.Same(t, iatBatch.Entries[0], file.IATBatches[0].Entries[0])
+	require.NotNil(t, iatBatch.Entries[0].GetValidation())
+
+	iatBatch.Entries[0].Amount = 42
+	require.Equal(t, 42, file.IATBatches[0].Entries[0].Amount)
+}
+
+func TestFile__AddBatchAndAddIATBatchTreatCallerRecordsAlike(t *testing.T) {
+	ppd := mockBatchPPD(t)
+	iat := mockIATBatch(t)
+
+	file := NewFile()
+	file.SetHeader(mockFileHeader())
+	file.SetValidation(&ValidateOpts{BypassCompanyIdentificationMatch: true})
+	file.AddBatch(ppd)
+	file.AddIATBatch(iat)
+
+	ppd.Entries[0].Amount = 42
+	iat.Entries[0].Amount = 42
+
+	require.Equal(t, 42, file.Batches[0].GetEntries()[0].Amount)
+	require.Equal(t, 42, file.IATBatches[0].Entries[0].Amount)
+}
+
 func TestFileFromJSON__ReturnsAndCorrections(t *testing.T) {
 	cases := []struct {
 		path         string

@@ -188,6 +188,14 @@ func (Addenda99 *Addenda99) Validate() error {
 	return nil
 }
 
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (Addenda99 *Addenda99) GetValidation() *ValidateOpts {
+	if Addenda99 == nil {
+		return nil
+	}
+	return Addenda99.validateOpts
+}
+
 // SetValidation stores ValidateOpts on the Batch which are to be used to override
 // the default NACHA validation rules.
 func (Addenda99 *Addenda99) SetValidation(opts *ValidateOpts) {

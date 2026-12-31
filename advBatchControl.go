@@ -121,6 +121,14 @@ func (bc *ADVBatchControl) Parse(record string) {
 	}
 }
 
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (a *ADVBatchControl) GetValidation() *ValidateOpts {
+	if a == nil {
+		return nil
+	}
+	return a.validateOpts
+}
+
 func (a *ADVBatchControl) SetValidation(opts *ValidateOpts) {
 	if a != nil {
 		a.validateOpts = opts

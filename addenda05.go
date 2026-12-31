@@ -120,6 +120,14 @@ func (addenda05 *Addenda05) parseRuneSafe(record string) {
 	}
 }
 
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (a *Addenda05) GetValidation() *ValidateOpts {
+	if a == nil {
+		return nil
+	}
+	return a.validateOpts
+}
+
 func (a *Addenda05) SetValidation(opts *ValidateOpts) {
 	if a != nil {
 		a.validateOpts = opts

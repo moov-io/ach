@@ -894,8 +894,11 @@ func (f *File) preserveBatchNumbers() bool {
 
 // AddBatch appends a Batch to the ach.File
 func (f *File) AddBatch(batch Batcher) []Batcher {
-	if batch == nil {
+	if isNilBatcher(batch) {
 		return f.Batches
+	}
+	if f.validateOpts != nil {
+		inheritBatchValidation(batch, f.validateOpts)
 	}
 	if batch.Category() == CategoryNOC {
 		f.NotificationOfChange = append(f.NotificationOfChange, batch)
@@ -935,6 +938,9 @@ func (f *File) RemoveBatch(batch Batcher) {
 
 // AddIATBatch appends a IATBatch to the ach.File
 func (f *File) AddIATBatch(iatBatch IATBatch) []IATBatch {
+	if f.validateOpts != nil {
+		inheritIATBatchValidation(&iatBatch, f.validateOpts)
+	}
 	f.IATBatches = append(f.IATBatches, iatBatch)
 	return f.IATBatches
 }
@@ -972,6 +978,177 @@ func (f *File) SetValidation(opts *ValidateOpts) {
 
 	f.validateOpts = opts
 	f.Header.SetValidation(opts)
+	for i := range f.Batches {
+		setBatchValidation(f.Batches[i], opts)
+	}
+	for i := range f.IATBatches {
+		setIATBatchValidation(&f.IATBatches[i], opts)
+	}
+}
+
+// setBatchValidation stores opts on a batch and on each record inside it. File
+// validation checks the batch header, entries, addenda and control records, so
+// options like BypassCompanyIdentificationMatch, CustomTraceNumbers or
+// AllowInvalidCheckDigit only apply when those records carry the same
+// ValidateOpts as the File.
+func setBatchValidation(batch Batcher, opts *ValidateOpts) {
+	if isNilBatcher(batch) {
+		return
+	}
+
+	batch.SetValidation(opts)
+
+	for _, entry := range batch.GetEntries() {
+		entry.SetValidation(opts)
+		entry.setAddendaValidation(opts)
+	}
+	for _, entry := range batch.GetADVEntries() {
+		if entry == nil {
+			continue
+		}
+		entry.SetValidation(opts)
+		if entry.Addenda99 != nil {
+			entry.Addenda99.SetValidation(opts)
+		}
+	}
+}
+
+// validationRecord is a record which can report and store ValidateOpts.
+type validationRecord interface {
+	GetValidation() *ValidateOpts
+	SetValidation(*ValidateOpts)
+}
+
+// isNilBatcher reports whether batch is nil, including a typed nil pointer
+// stored in the Batcher interface, which would panic when its records are read.
+func isNilBatcher(batch Batcher) bool {
+	if batch == nil {
+		return true
+	}
+	v := reflect.ValueOf(batch)
+	return v.Kind() == reflect.Ptr && v.IsNil()
+}
+
+// batchHasNoValidation reports whether a batch carries no ValidateOpts of its
+// own. A batch which has its own options, such as the batches SegmentFile
+// clones, keeps them when it is added to a File which has options.
+func batchHasNoValidation(batch Batcher) bool {
+	if b, ok := batch.(interface{ GetValidation() *ValidateOpts }); ok {
+		return b.GetValidation() == nil
+	}
+	// A batch which cannot be asked, such as a type which wraps another
+	// Batcher, is treated as carrying none of its own. SetValidation is part
+	// of the Batcher interface, so the options can still be stored on it.
+	return true
+}
+
+// inheritValidation stores opts on a record which has none of its own.
+func inheritValidation(record validationRecord, opts *ValidateOpts) {
+	if record == nil || record.GetValidation() != nil {
+		return
+	}
+	record.SetValidation(opts)
+}
+
+// inheritBatchValidation stores opts on the parts of batch which carry none of
+// their own, so a batch added to a File keeps the options it was given while
+// still picking up the File's for everything it left unset.
+func inheritBatchValidation(batch Batcher, opts *ValidateOpts) {
+	if opts == nil || isNilBatcher(batch) || !batchHasNoValidation(batch) {
+		return
+	}
+
+	batch.SetValidation(opts)
+
+	for _, entry := range batch.GetEntries() {
+		inheritEntryValidation(entry, opts)
+	}
+	for _, entry := range batch.GetADVEntries() {
+		inheritADVEntryValidation(entry, opts)
+	}
+}
+
+// inheritEntryValidation stores opts on an entry and its addenda, skipping the
+// records which carry options of their own.
+func inheritEntryValidation(entry *EntryDetail, opts *ValidateOpts) {
+	if entry == nil {
+		return
+	}
+	inheritValidation(entry, opts)
+	for _, record := range []validationRecord{
+		entry.Addenda02,
+		entry.Addenda99,
+		entry.Addenda99Contested,
+		entry.Addenda99Dishonored,
+	} {
+		inheritValidation(record, opts)
+	}
+	for _, addenda05 := range entry.Addenda05 {
+		inheritValidation(addenda05, opts)
+	}
+}
+
+// inheritADVEntryValidation stores opts on an ADV entry and its addenda.
+func inheritADVEntryValidation(entry *ADVEntryDetail, opts *ValidateOpts) {
+	if entry == nil {
+		return
+	}
+	inheritValidation(entry, opts)
+	inheritValidation(entry.Addenda99, opts)
+}
+
+// inheritIATBatchValidation stores opts on the parts of an IAT batch which carry
+// none of their own.
+//
+// The batch's entries and addenda are the caller's records, so they are given
+// the options too. AddBatch does the same for the batches it is given, and
+// master shares the caller's records the same way, so the two add methods
+// behave alike.
+func inheritIATBatchValidation(iatBatch *IATBatch, opts *ValidateOpts) {
+	if iatBatch == nil || opts == nil || iatBatch.validateOpts != nil {
+		return
+	}
+
+	iatBatch.SetValidation(opts)
+
+	for _, entry := range iatBatch.Entries {
+		if entry == nil {
+			continue
+		}
+		inheritValidation(entry, opts)
+		for _, record := range []validationRecord{
+			entry.Addenda10,
+			entry.Addenda11,
+			entry.Addenda12,
+			entry.Addenda13,
+			entry.Addenda14,
+			entry.Addenda15,
+			entry.Addenda16,
+			entry.Addenda99,
+		} {
+			inheritValidation(record, opts)
+		}
+		for _, addenda17 := range entry.Addenda17 {
+			inheritValidation(addenda17, opts)
+		}
+		for _, addenda18 := range entry.Addenda18 {
+			inheritValidation(addenda18, opts)
+		}
+	}
+}
+
+// setIATBatchValidation stores opts on an IAT batch and on each record inside it.
+func setIATBatchValidation(iatBatch *IATBatch, opts *ValidateOpts) {
+	if iatBatch == nil {
+		return
+	}
+
+	iatBatch.SetValidation(opts)
+
+	for _, entry := range iatBatch.Entries {
+		entry.SetValidation(opts)
+		entry.setAddendaValidation(opts)
+	}
 }
 
 // ValidateOpts contains specific overrides from the default set of validations
@@ -1120,9 +1297,10 @@ func (v *ValidateOpts) merge(other *ValidateOpts) *ValidateOpts {
 // ValidateWith performs checks on each record according to Nacha guidelines.
 // ValidateWith will never modify the File.
 //
-// ValidateOpts may be set to bypass certain rules and will only be applied to the FileHeader.
-// opts passed in will override ValidateOpts set by SetValidation.
-// The underlying Batches and Entries on this File will use their own ValidateOpts if they are set.
+// ValidateOpts may be set to bypass certain rules. opts passed in override the ValidateOpts
+// stored by SetValidation for the FileHeader and the file level checks.
+// The underlying Batches and Entries on this File use the ValidateOpts stored on them,
+// which SetValidation sets on every record of the File.
 //
 // The first error encountered is returned.
 func (f *File) ValidateWith(opts *ValidateOpts) error {

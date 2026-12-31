@@ -170,6 +170,14 @@ func (Addenda99Contested *Addenda99Contested) String() string {
 	return buf.String()
 }
 
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (Addenda99Contested *Addenda99Contested) GetValidation() *ValidateOpts {
+	if Addenda99Contested == nil {
+		return nil
+	}
+	return Addenda99Contested.validateOpts
+}
+
 // SetValidation stores ValidateOpts on the Batch which are to be used to override
 // the default NACHA validation rules.
 func (Addenda99Contested *Addenda99Contested) SetValidation(opts *ValidateOpts) {

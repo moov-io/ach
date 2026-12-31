@@ -967,3 +967,96 @@ func TestReverseFile__ValidateOpts(t *testing.T) {
 	require.Equal(t, opts, reversed.GetValidation())
 	require.NoError(t, reversed.Validate())
 }
+
+// invalidCheckDigitService stores testdata/ppd-debit.ach with a wrong check
+// digit on its entry. fileOpts go on the file and batchOpts on the batch alone,
+// the way a decoded file and a batch added through the API carry them.
+func invalidCheckDigitService(t *testing.T, fileOpts, batchOpts *ach.ValidateOpts) (Service, string) {
+	t.Helper()
+
+	file, err := ach.ReadFile(filepath.Join("..", "test", "testdata", "ppd-debit.ach"))
+	require.NoError(t, err)
+	require.NotEmpty(t, file.Batches)
+
+	entries := file.Batches[0].GetEntries()
+	require.NotEmpty(t, entries)
+	entries[0].CheckDigit = "9"
+	require.NoError(t, file.Create())
+
+	file.SetValidation(fileOpts)
+	if batchOpts != nil {
+		file.Batches[0].SetValidation(batchOpts)
+		// The entry checks its own check digit with its own options.
+		entries[0].SetValidation(batchOpts)
+	}
+
+	repository := NewRepositoryInMemory(testTTLDuration, nil)
+	require.NoError(t, repository.StoreFile(file))
+	return NewService(repository), file.ID
+}
+
+func mockOffset() *ach.Offset {
+	return &ach.Offset{
+		RoutingNumber: "231380104",
+		AccountNumber: "123456789",
+		AccountType:   ach.OffsetChecking,
+		Description:   "test offset",
+	}
+}
+
+// TestService_InvalidCheckDigit checks what the server does with a stored file
+// whose entry would fail validation. SetValidation on the file now reaches the
+// batches, so these calls fail unless the options in play allow an invalid
+// check digit.
+func TestService_InvalidCheckDigit(t *testing.T) {
+	t.Run("FileAllowsInvalidCheckDigit", func(t *testing.T) {
+		s, id := invalidCheckDigitService(t, &ach.ValidateOpts{AllowInvalidCheckDigit: true}, nil)
+
+		require.NoError(t, s.ValidateFile(id, nil))
+
+		r, err := s.GetFileContents(id, nil)
+		require.NoError(t, err)
+		bs, err := io.ReadAll(r)
+		require.NoError(t, err)
+		require.NotEmpty(t, bs)
+
+		_, err = s.BalanceFile(id, mockOffset())
+		require.NoError(t, err)
+
+		_, _, err = s.SegmentFileID(id, &ach.SegmentFileConfiguration{})
+		require.NoError(t, err)
+	})
+
+	// Options on the batch and the entry make a valid stored file, and JSON
+	// does not carry them, so cloneFile has to put them back for the calls
+	// below to keep working.
+	t.Run("BatchAndEntryAllowInvalidCheckDigit", func(t *testing.T) {
+		s, id := invalidCheckDigitService(t, nil, &ach.ValidateOpts{AllowInvalidCheckDigit: true})
+
+		require.NoError(t, s.ValidateFile(id, nil))
+
+		r, err := s.GetFileContents(id, nil)
+		require.NoError(t, err)
+		bs, err := io.ReadAll(r)
+		require.NoError(t, err)
+		require.NotEmpty(t, bs)
+
+		_, err = s.BalanceFile(id, mockOffset())
+		require.NoError(t, err)
+
+		_, _, err = s.SegmentFileID(id, &ach.SegmentFileConfiguration{})
+		require.NoError(t, err)
+	})
+
+	t.Run("NoOptions", func(t *testing.T) {
+		s, id := invalidCheckDigitService(t, nil, nil)
+
+		require.Error(t, s.ValidateFile(id, nil))
+		_, err := s.GetFileContents(id, nil)
+		require.Error(t, err)
+		_, err = s.BalanceFile(id, mockOffset())
+		require.Error(t, err)
+		_, _, err = s.SegmentFileID(id, &ach.SegmentFileConfiguration{})
+		require.Error(t, err)
+	})
+}

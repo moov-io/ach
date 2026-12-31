@@ -304,6 +304,14 @@ func (ed *EntryDetail) String() string {
 	return buf.String()
 }
 
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (ed *EntryDetail) GetValidation() *ValidateOpts {
+	if ed == nil {
+		return nil
+	}
+	return ed.validateOpts
+}
+
 // SetValidation stores ValidateOpts on the EntryDetail which are to be used to override
 // the default NACHA validation rules.
 func (ed *EntryDetail) SetValidation(opts *ValidateOpts) {
@@ -311,6 +319,28 @@ func (ed *EntryDetail) SetValidation(opts *ValidateOpts) {
 		return
 	}
 	ed.validateOpts = opts
+}
+
+// setAddendaValidation stores opts on every Addenda record attached to the entry.
+func (ed *EntryDetail) setAddendaValidation(opts *ValidateOpts) {
+	if ed == nil {
+		return
+	}
+	if ed.Addenda02 != nil {
+		ed.Addenda02.SetValidation(opts)
+	}
+	for _, addenda05 := range ed.Addenda05 {
+		addenda05.SetValidation(opts)
+	}
+	if ed.Addenda99 != nil {
+		ed.Addenda99.SetValidation(opts)
+	}
+	if ed.Addenda99Contested != nil {
+		ed.Addenda99Contested.SetValidation(opts)
+	}
+	if ed.Addenda99Dishonored != nil {
+		ed.Addenda99Dishonored.SetValidation(opts)
+	}
 }
 
 // Validate performs NACHA format rule checks on the record and returns an error if not Validated

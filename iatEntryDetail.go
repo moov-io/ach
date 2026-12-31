@@ -249,6 +249,14 @@ func (iatEd *IATEntryDetail) String() string {
 	return buf.String()
 }
 
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (iatEd *IATEntryDetail) GetValidation() *ValidateOpts {
+	if iatEd == nil {
+		return nil
+	}
+	return iatEd.validateOpts
+}
+
 // SetValidation stores ValidateOpts on the EntryDetail which are to be used to override
 // the default NACHA validation rules.
 func (iatEd *IATEntryDetail) SetValidation(opts *ValidateOpts) {
@@ -256,6 +264,33 @@ func (iatEd *IATEntryDetail) SetValidation(opts *ValidateOpts) {
 		return
 	}
 	iatEd.validateOpts = opts
+}
+
+// setAddendaValidation stores opts on every Addenda record attached to the entry.
+func (iatEd *IATEntryDetail) setAddendaValidation(opts *ValidateOpts) {
+	if iatEd == nil {
+		return
+	}
+	for _, addenda := range []interface{ SetValidation(*ValidateOpts) }{
+		iatEd.Addenda10,
+		iatEd.Addenda11,
+		iatEd.Addenda12,
+		iatEd.Addenda13,
+		iatEd.Addenda14,
+		iatEd.Addenda15,
+		iatEd.Addenda16,
+		iatEd.Addenda99,
+	} {
+		if addenda != nil {
+			addenda.SetValidation(opts)
+		}
+	}
+	for _, addenda17 := range iatEd.Addenda17 {
+		addenda17.SetValidation(opts)
+	}
+	for _, addenda18 := range iatEd.Addenda18 {
+		addenda18.SetValidation(opts)
+	}
 }
 
 // Validate performs NACHA format rule checks on the record and returns an error if not Validated

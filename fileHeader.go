@@ -188,6 +188,14 @@ func (fh *FileHeader) String() string {
 	return buf.String()
 }
 
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (fh *FileHeader) GetValidation() *ValidateOpts {
+	if fh == nil {
+		return nil
+	}
+	return fh.validateOpts
+}
+
 // SetValidation stores ValidateOpts on the FileHeader which are to be used to override
 // the default NACHA validation rules.
 func (fh *FileHeader) SetValidation(opts *ValidateOpts) {

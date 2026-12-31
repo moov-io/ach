@@ -162,6 +162,14 @@ func (ed *ADVEntryDetail) Parse(record string) {
 	ed.SequenceNumber = ed.parseNumField(string(runes[90:94]))
 }
 
+// GetValidation returns the ValidateOpts stored on the record, if any.
+func (a *ADVEntryDetail) GetValidation() *ValidateOpts {
+	if a == nil {
+		return nil
+	}
+	return a.validateOpts
+}
+
 func (a *ADVEntryDetail) SetValidation(opts *ValidateOpts) {
 	if a != nil {
 		a.validateOpts = opts
