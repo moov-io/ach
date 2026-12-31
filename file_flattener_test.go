@@ -387,6 +387,7 @@ func TestFlatten_DifferentEffectiveDatesStaySeparate(t *testing.T) {
 
 func TestFlatten_DifferentODFIsStaySeparate(t *testing.T) {
 	odfis := []string{"12104288", "12104289"} // only the last digit is different
+	traces := []string{"121042880000001", "121042890000002"}
 
 	t.Run("batch", func(t *testing.T) {
 		file := NewFile()
@@ -409,7 +410,7 @@ func TestFlatten_DifferentODFIsStaySeparate(t *testing.T) {
 		require.Len(t, flat.Batches, 2)
 		for i, odfi := range odfis {
 			require.Equal(t, odfi, flat.Batches[i].GetHeader().ODFIIdentification)
-			require.Equal(t, file.Batches[i].GetEntries()[0].TraceNumber, flat.Batches[i].GetEntries()[0].TraceNumber)
+			require.Equal(t, traces[i], flat.Batches[i].GetEntries()[0].TraceNumber)
 		}
 	})
 
@@ -434,7 +435,7 @@ func TestFlatten_DifferentODFIsStaySeparate(t *testing.T) {
 		require.Len(t, flat.IATBatches, 2)
 		for i, odfi := range odfis {
 			require.Equal(t, odfi, flat.IATBatches[i].Header.ODFIIdentification)
-			require.Equal(t, file.IATBatches[i].Entries[0].TraceNumber, flat.IATBatches[i].Entries[0].TraceNumber)
+			require.Equal(t, traces[i], flat.IATBatches[i].Entries[0].TraceNumber)
 		}
 	})
 }
