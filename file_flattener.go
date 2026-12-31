@@ -43,10 +43,10 @@ func Flatten(originalFile *File) (*File, error) {
 
 	// Convert batches and IAT batches to "mergeables" for consistent flattening logic
 	for i := range originalFile.Batches {
-		originalBatches = append(originalBatches, mergeableBatcher{originalFile.Batches[i], nil})
+		originalBatches = append(originalBatches, &mergeableBatcher{originalFile.Batches[i], nil})
 	}
 	for i := range originalFile.IATBatches {
-		originalBatches = append(originalBatches, mergeableIATBatch{&originalFile.IATBatches[i], nil})
+		originalBatches = append(originalBatches, &mergeableIATBatch{&originalFile.IATBatches[i], nil})
 	}
 
 	// Considering bigger batches first allows for the least number of flattened batches
@@ -156,15 +156,15 @@ type mergeableBatcher struct {
 }
 
 // Batch header excluding the batch number, which isn't important to preserve
-func (b mergeableBatcher) GetHeaderSignature() string {
+func (b *mergeableBatcher) GetHeaderSignature() string {
 	bh := b.batcher.GetHeader()
 	return strings.TrimSuffix(bh.String(), bh.BatchNumberField())
 }
-func (b mergeableBatcher) GetBatch() interface{} { return b.batcher }
-func (b mergeableBatcher) GetEntryCount() int    { return len(b.batcher.GetEntries()) }
-func (b mergeableBatcher) GetBatchNumber() int   { return b.batcher.GetHeader().BatchNumber }
+func (b *mergeableBatcher) GetBatch() interface{} { return b.batcher }
+func (b *mergeableBatcher) GetEntryCount() int    { return len(b.batcher.GetEntries()) }
+func (b *mergeableBatcher) GetBatchNumber() int   { return b.batcher.GetHeader().BatchNumber }
 
-func (b mergeableBatcher) GetTraceNumbers() map[string]bool {
+func (b *mergeableBatcher) GetTraceNumbers() map[string]bool {
 	if b.traceNumbers != nil {
 		return b.traceNumbers
 	}
@@ -177,7 +177,7 @@ func (b mergeableBatcher) GetTraceNumbers() map[string]bool {
 	return b.traceNumbers
 }
 
-func (m mergeableBatcher) Consume(mergeableToConsume mergeable) error {
+func (m *mergeableBatcher) Consume(mergeableToConsume mergeable) error {
 	batcherToConsume, ok := mergeableToConsume.GetBatch().(Batcher)
 	if !ok {
 		return fmt.Errorf("cannot consume %T - incompatible batch types", mergeableToConsume)
@@ -191,6 +191,9 @@ func (m mergeableBatcher) Consume(mergeableToConsume mergeable) error {
 	entries := batcherToConsume.GetEntries()
 	for i := range entries {
 		m.batcher.AddEntry(entries[i])
+		if m.traceNumbers != nil {
+			m.traceNumbers[entries[i].TraceNumber] = true
+		}
 	}
 	advEntries := batcherToConsume.GetADVEntries()
 	for i := range advEntries {
@@ -200,16 +203,16 @@ func (m mergeableBatcher) Consume(mergeableToConsume mergeable) error {
 	return nil
 }
 
-func (m mergeableBatcher) Copy() mergeable {
+func (m *mergeableBatcher) Copy() mergeable {
 	header := *m.batcher.GetHeader()
 	newBatcher, _ := NewBatch(&header)
-	newMergeable := mergeableBatcher{newBatcher, nil}
+	newMergeable := &mergeableBatcher{newBatcher, nil}
 	newMergeable.Consume(m)
 
 	return newMergeable
 }
 
-func (m mergeableBatcher) AddToFile(file *File) error {
+func (m *mergeableBatcher) AddToFile(file *File) error {
 	// Sort entries by trace number
 	sort.Slice(m.batcher.GetEntries(), func(i, j int) bool {
 		return m.batcher.GetEntries()[i].TraceNumber < m.batcher.GetEntries()[j].TraceNumber
@@ -244,15 +247,15 @@ type mergeableIATBatch struct {
 }
 
 // Batch header excluding the batch number, which isn't important to preserve
-func (b mergeableIATBatch) GetHeaderSignature() string {
+func (b *mergeableIATBatch) GetHeaderSignature() string {
 	bh := b.iatBatch.Header
 	return strings.TrimSuffix(bh.String(), bh.BatchNumberField())
 }
-func (b mergeableIATBatch) GetBatch() interface{} { return *b.iatBatch }
-func (b mergeableIATBatch) GetEntryCount() int    { return len(b.iatBatch.Entries) }
-func (b mergeableIATBatch) GetBatchNumber() int   { return b.iatBatch.Header.BatchNumber }
+func (b *mergeableIATBatch) GetBatch() interface{} { return *b.iatBatch }
+func (b *mergeableIATBatch) GetEntryCount() int    { return len(b.iatBatch.Entries) }
+func (b *mergeableIATBatch) GetBatchNumber() int   { return b.iatBatch.Header.BatchNumber }
 
-func (b mergeableIATBatch) GetTraceNumbers() map[string]bool {
+func (b *mergeableIATBatch) GetTraceNumbers() map[string]bool {
 	if b.traceNumbers != nil {
 		return b.traceNumbers
 	}
@@ -265,7 +268,7 @@ func (b mergeableIATBatch) GetTraceNumbers() map[string]bool {
 	return b.traceNumbers
 }
 
-func (m mergeableIATBatch) Consume(mergeableToConsume mergeable) error {
+func (m *mergeableIATBatch) Consume(mergeableToConsume mergeable) error {
 	batchToConsume, ok := mergeableToConsume.GetBatch().(IATBatch)
 	if !ok {
 		return fmt.Errorf("IAT cannot consume %T - incompatible batch types", mergeableToConsume)
@@ -278,21 +281,24 @@ func (m mergeableIATBatch) Consume(mergeableToConsume mergeable) error {
 
 	for _, entry := range batchToConsume.Entries {
 		m.iatBatch.AddEntry(entry)
+		if m.traceNumbers != nil {
+			m.traceNumbers[entry.TraceNumber] = true
+		}
 	}
 
 	return nil
 }
 
-func (m mergeableIATBatch) Copy() mergeable {
+func (m *mergeableIATBatch) Copy() mergeable {
 	header := *m.iatBatch.Header
 	newIATBatch := NewIATBatch(&header)
-	newMergeable := mergeableIATBatch{&newIATBatch, nil}
+	newMergeable := &mergeableIATBatch{&newIATBatch, nil}
 	newMergeable.Consume(m)
 
 	return newMergeable
 }
 
-func (m mergeableIATBatch) AddToFile(file *File) error {
+func (m *mergeableIATBatch) AddToFile(file *File) error {
 	// Sort entries by trace number
 	sort.Slice(m.iatBatch.Entries, func(i, j int) bool {
 		return m.iatBatch.Entries[i].TraceNumber < m.iatBatch.Entries[j].TraceNumber
