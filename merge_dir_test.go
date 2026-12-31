@@ -409,6 +409,40 @@ func TestMergeDir_InvalidValidateOpts(t *testing.T) {
 	}
 }
 
+// readErrorFS fails when reading, but not when opening, files with the given extension.
+type readErrorFS struct {
+	fs.FS
+	ext string
+}
+
+func (f readErrorFS) Open(name string) (fs.File, error) {
+	fd, err := f.FS.Open(name)
+	if err == nil && filepath.Ext(name) == f.ext {
+		return readErrorFile{fd}, nil
+	}
+	return fd, err
+}
+
+type readErrorFile struct{ fs.File }
+
+func (readErrorFile) Read([]byte) (int, error) { return 0, errors.New("read failed") }
+
+func TestMergeDir_UnreadableValidateOpts(t *testing.T) {
+	contents, err := os.ReadFile(filepath.Join("test", "testdata", "ppd-debit.ach"))
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "input.ach"), contents, 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "input.validate"), []byte(`{}`), 0600))
+
+	_, err = MergeDir(".", Conditions{}, &MergeDirOptions{
+		FS:                    readErrorFS{FS: os.DirFS(dir), ext: ".validate"},
+		ValidateOptsExtension: ".validate",
+	})
+	require.ErrorContains(t, err, "input.validate")
+	require.ErrorContains(t, err, "read failed")
+}
+
 func TestMergeDir_FSSubError(t *testing.T) {
 	dir := t.TempDir()
 	// fs.Sub rejects paths that escape the FS root

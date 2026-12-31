@@ -439,7 +439,7 @@ func readValidateOptsFromFile(path string, opts *MergeDirOptions) (*ValidateOpts
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
-		return nil, err
+		return nil, fmt.Errorf("reading %s: %w", where, err)
 	}
 
 	var v ValidateOpts
