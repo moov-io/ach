@@ -2069,3 +2069,62 @@ func TestFiles__segmentFileIDEndpointSides(t *testing.T) {
 	require.NoError(t, err)
 	check(stored, "C")
 }
+
+// TestFiles__balanceThenContents balances a file and downloads it. The download, and balancing what was
+// downloaded, must keep one offset entry with the sum of the debits.
+func TestFiles__balanceThenContents(t *testing.T) {
+	const offset = `{"routingNumber":"121042882","accountNumber":"999","accountType":"checking","description":"OF"}`
+
+	for _, secCode := range []string{ach.PPD, ach.CTX} {
+		t.Run(secCode, func(t *testing.T) {
+			repo := NewRepositoryInMemory(testTTLDuration, log.NewNopLogger())
+			router := MakeHTTPHandler(NewService(repo), repo, kitlog.NewNopLogger())
+
+			do := func(method, path, body string) string {
+				t.Helper()
+				w := httptest.NewRecorder()
+				router.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+				w.Flush()
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				return w.Body.String()
+			}
+			balance := func(fileID string) string {
+				t.Helper()
+				var resp struct {
+					ID string `json:"id"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(do("POST", "/files/"+fileID+"/balance", offset)), &resp))
+				require.NotEmpty(t, resp.ID)
+				return do("GET", "/files/"+resp.ID+"/contents", "")
+			}
+
+			name := "Ann Example           "
+			if secCode == ach.CTX {
+				name = "0000Ann Example       "
+			}
+			// One $25.00 debit
+			do("POST", "/files/original", strings.Join([]string{
+				"101 231380104 1210428822612231200A094101Federal Reserve Bank   My Bank Name                   ",
+				"5225ACME Corporation                    121042882 " + secCode + "INVOICES        261224   1121042880000001",
+				"627231380104111              0000002500               " + name + "  0121042880000001",
+				"82250000010023138010000000002500000000000000121042882                          121042880000001",
+				"9000001000001000000010023138010000000002500000000000000                                       ",
+			}, "\n"))
+
+			// The offset credits $25.00 and the hash is 23138010 + 12104288 = 35242298
+			expected := []string{
+				"627231380104111              0000002500               " + name + "  0121042880000001",
+				"622121042882999              0000002500               OFFSET                OF0121042880000002",
+				"82000000020035242298000000002500000000002500121042882                          121042880000001",
+				"9000001000001000000020035242298000000002500000000002500                                       ",
+			}
+
+			contents := balance("original")
+			require.Equal(t, expected, strings.Split(contents, "\n")[2:6])
+
+			do("POST", "/files/downloaded", contents)
+			contents = balance("downloaded")
+			require.Equal(t, expected, strings.Split(contents, "\n")[2:6])
+		})
+	}
+}
