@@ -202,6 +202,12 @@ func (iatBatch *IATBatch) build() error {
 			entry.Addenda16.EntryDetailSequenceNumber = entryDetailSequenceNumber
 		}
 
+		// Returns and corrections keep the count they were given
+		if entry.Addenda98 == nil && entry.Addenda99 == nil &&
+			(iatBatch.validateOpts == nil || !iatBatch.validateOpts.UnequalAddendaCounts) {
+			entry.AddendaRecords = entry.addendaCount()
+		}
+
 		// Set TraceNumber for Addendumer Addenda17 and Addenda18 SequenceNumber and EntryDetailSequenceNumber
 		seq++
 		addenda17Seq := 1
