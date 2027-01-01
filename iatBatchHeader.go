@@ -378,6 +378,9 @@ func (iatBh *IATBatchHeader) Validate() error {
 	if err := iatBh.isOriginatorStatusCode(iatBh.OriginatorStatusCode); err != nil {
 		return fieldError("OriginatorStatusCode", err, strconv.Itoa(iatBh.OriginatorStatusCode))
 	}
+	if err := checkEffectiveEntryDate(iatBh.EffectiveEntryDate, iatBh.validateOpts); err != nil {
+		return err
+	}
 	return nil
 }
 

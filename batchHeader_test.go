@@ -18,6 +18,8 @@
 package ach
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -613,5 +615,117 @@ func TestBatchHeader__SkipBatchHeaderCompanyValidation(t *testing.T) {
 	err = record.Validate()
 	if err != nil {
 		t.Errorf("Expected validation to pass with SkipBatchHeaderCompanyValidation, got error: %v", err)
+	}
+}
+
+func TestBatchHeaders__ValidateEffectiveEntryDate(t *testing.T) {
+	cases := []struct {
+		date  string
+		valid bool
+	}{
+		{"261231", true},
+		{"240229", true},
+		{"", true},
+		{"      ", true},
+		{"2018-10-09T00:00:00Z", false},
+		{"991399", false},
+		{"250229", false},
+		{"260431", false},
+		{"260100", false},
+		{"20251224", false},
+		{"abcdef", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.date, func(t *testing.T) {
+			bh := mockBatchHeader()
+			bh.EffectiveEntryDate = tc.date
+			iat := mockIATBatchHeaderFF()
+			iat.EffectiveEntryDate = tc.date
+
+			f := mockFilePPD(t)
+			f.Batches[0].GetHeader().EffectiveEntryDate = tc.date
+			for name, err := range map[string]error{
+				"batch": bh.Validate(),
+				"iat":   iat.Validate(),
+				"file":  f.Validate(),
+			} {
+				if tc.valid {
+					require.NoError(t, err, name)
+				} else {
+					require.Error(t, err, name)
+					require.Contains(t, err.Error(), "EffectiveEntryDate", name)
+				}
+			}
+		})
+	}
+
+	// FileFromJSON converts other date formats to YYMMDD before validation.
+	bs, err := os.ReadFile(filepath.Join("test", "testdata", "ppd-valid.json"))
+	require.NoError(t, err)
+	f, err := FileFromJSON(bs)
+	require.NoError(t, err)
+	require.Equal(t, "181009", f.Batches[0].GetHeader().EffectiveEntryDate)
+
+	invalid := strings.Replace(string(bs), `"2018-10-09T00:00:00Z"`, `"991399"`, 1)
+	_, err = FileFromJSON([]byte(invalid))
+	require.ErrorContains(t, err, "EffectiveEntryDate")
+
+	enr := mockBatchHeader()
+	enr.StandardEntryClassCode = ENR
+	enr.CompanyEntryDescription = "AUTOENROLL"
+	enr.EffectiveEntryDate = "991399"
+	require.ErrorContains(t, enr.Validate(), "EffectiveEntryDate")
+	enr.EffectiveEntryDate = ""
+	require.NoError(t, enr.Validate())
+	require.Equal(t, "      ", enr.EffectiveEntryDateField())
+}
+
+func TestBatchHeaders__EffectiveEntryDateBypass(t *testing.T) {
+	cases := []struct {
+		path string
+		old  string
+	}{
+		{filepath.Join("test", "testdata", "ppd-valid.json"), `"2018-10-09T00:00:00Z"`},
+		{filepath.Join("test", "testdata", "iat-debit.json"), `"2019-09-23T09:14:55.794Z"`},
+	}
+	for _, tc := range cases {
+		bs, err := os.ReadFile(tc.path)
+		require.NoError(t, err)
+		require.Contains(t, string(bs), tc.old)
+		invalid := []byte(strings.Replace(string(bs), tc.old, `"991399"`, 1))
+
+		// Without options, the date check is strict.
+		_, err = FileFromJSONWith(invalid, nil)
+		require.ErrorContains(t, err, "EffectiveEntryDate", tc.path)
+
+		for name, opts := range map[string]*ValidateOpts{
+			"skipAll":               {SkipAll: true},
+			"bypassBatchValidation": {BypassBatchValidation: true},
+		} {
+			f, err := FileFromJSONWith(invalid, opts)
+			require.NoError(t, err, "%s %s", tc.path, name)
+
+			var date string
+			if len(f.IATBatches) > 0 {
+				date = f.IATBatches[0].GetHeader().EffectiveEntryDate
+			} else {
+				date = f.Batches[0].GetHeader().EffectiveEntryDate
+			}
+			require.Equal(t, "991399", date, "%s %s", tc.path, name)
+		}
+	}
+
+	// The header check follows the options that SetValidation stores.
+	bh := mockBatchHeader()
+	bh.EffectiveEntryDate = "991399"
+	iat := mockIATBatchHeaderFF()
+	iat.EffectiveEntryDate = "991399"
+	require.ErrorContains(t, bh.Validate(), "EffectiveEntryDate")
+	require.ErrorContains(t, iat.Validate(), "EffectiveEntryDate")
+	for _, opts := range []*ValidateOpts{{SkipAll: true}, {BypassBatchValidation: true}} {
+		bh.SetValidation(opts)
+		iat.SetValidation(opts)
+		require.NoError(t, bh.Validate())
+		require.NoError(t, iat.Validate())
 	}
 }

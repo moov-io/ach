@@ -34,7 +34,7 @@ func TestIssue1208(t *testing.T) {
 	batchHeader.StandardEntryClassCode = "CTX"
 	batchHeader.CompanyEntryDescription = "5"
 	batchHeader.CompanyDescriptiveDate = "6"
-	batchHeader.EffectiveEntryDate = "7"
+	batchHeader.EffectiveEntryDate = "181001"
 	batchHeader.ODFIIdentification = "8"
 
 	batch, err := ach.NewBatch(batchHeader)

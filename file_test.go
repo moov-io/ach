@@ -4211,3 +4211,118 @@ func TestFileFromJSON__ReturnsAndCorrections(t *testing.T) {
 		})
 	}
 }
+
+// TestFile__SegmentFileEffectiveEntryDateBypass makes sure that the batches that
+// SegmentFile makes again keep SkipAll and BypassBatchValidation. The options can
+// come from the source batch or only from the File.
+func TestFile__SegmentFileEffectiveEntryDateBypass(t *testing.T) {
+	fromJSON := func(name, old, updated string) func(*ValidateOpts) (*File, error) {
+		return func(opts *ValidateOpts) (*File, error) {
+			bs, err := os.ReadFile(filepath.Join("test", "testdata", name))
+			require.NoError(t, err)
+			require.Contains(t, string(bs), old)
+			return FileFromJSONWith([]byte(strings.Replace(string(bs), old, updated, 1)), opts)
+		}
+	}
+	iatFromACH := func(opts *ValidateOpts) (*File, error) {
+		fd, err := os.Open(filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach"))
+		require.NoError(t, err)
+		defer fd.Close()
+		r := NewReader(fd)
+		r.SetValidation(opts)
+		f, err := r.Read()
+		if err != nil {
+			return nil, err
+		}
+		f.IATBatches[0].GetHeader().EffectiveEntryDate = "991399"
+		return &f, nil
+	}
+
+	cases := map[string]func(*ValidateOpts) (*File, error){
+		"adv": fromJSON("adv-valid.json", `"effectiveEntryDate": "2018-10-09T00:00:00Z"`, `"effectiveEntryDate": "991399"`),
+		"ppd": fromJSON("ppd-mixedDebitCredit-valid.json", `"effectiveEntryDate": "181008"`, `"effectiveEntryDate": "991399"`),
+		"iat": iatFromACH,
+	}
+	for name, load := range cases {
+		for optsName, opts := range map[string]*ValidateOpts{
+			"skipAll":               {SkipAll: true},
+			"bypassBatchValidation": {BypassBatchValidation: true},
+		} {
+			for _, fileOnly := range []bool{false, true} {
+				msg := fmt.Sprintf("%s %s fileOnly=%v", name, optsName, fileOnly)
+
+				f, err := load(opts)
+				require.NoError(t, err, msg)
+				if fileOnly {
+					for _, b := range f.Batches {
+						b.SetValidation(nil)
+					}
+					for i := range f.IATBatches {
+						f.IATBatches[i].SetValidation(nil)
+					}
+				}
+
+				creditFile, debitFile, err := f.SegmentFile(nil)
+				require.NoError(t, err, msg)
+
+				if f.IsADV() {
+					require.Positive(t, f.ADVControl.TotalCreditEntryDollarAmountInFile, msg)
+					require.Equal(t, f.ADVControl.TotalCreditEntryDollarAmountInFile, creditFile.ADVControl.TotalCreditEntryDollarAmountInFile, msg)
+					require.Equal(t, f.ADVControl.EntryAddendaCount, creditFile.ADVControl.EntryAddendaCount, msg)
+					require.Equal(t, "991399", creditFile.Batches[0].GetHeader().EffectiveEntryDate, msg)
+					continue
+				}
+				require.Positive(t, f.Control.TotalCreditEntryDollarAmountInFile, msg)
+				require.Positive(t, f.Control.TotalDebitEntryDollarAmountInFile, msg)
+				require.Equal(t, f.Control.TotalCreditEntryDollarAmountInFile, creditFile.Control.TotalCreditEntryDollarAmountInFile, msg)
+				require.Equal(t, f.Control.TotalDebitEntryDollarAmountInFile, debitFile.Control.TotalDebitEntryDollarAmountInFile, msg)
+				require.Equal(t, f.Control.EntryAddendaCount, creditFile.Control.EntryAddendaCount+debitFile.Control.EntryAddendaCount, msg)
+			}
+		}
+	}
+}
+
+func TestFile__SegmentFileEffectiveEntryDateMixedOptions(t *testing.T) {
+	for _, opts := range []*ValidateOpts{{SkipAll: true}, {BypassBatchValidation: true}} {
+		for _, name := range []string{"adv", "ppd", "iat"} {
+			var f *File
+			switch name {
+			case "adv":
+				f = mockFileADV(t)
+			case "ppd", "iat":
+				path := filepath.Join("test", "testdata", "ppd-mixedDebitCredit-valid.json")
+				if name == "ppd" {
+					bs, err := os.ReadFile(path)
+					require.NoError(t, err)
+					f, err = FileFromJSON(bs)
+					require.NoError(t, err)
+				} else {
+					var err error
+					f, err = ReadFile(filepath.Join("test", "testdata", "iat-mixedDebitCredit.ach"))
+					require.NoError(t, err)
+				}
+			}
+			msg := fmt.Sprintf("%s skipAll=%v", name, opts.SkipAll)
+			batchOpts := &ValidateOpts{CustomTraceNumbers: true}
+			f.validateOpts = opts
+			for _, b := range f.Batches {
+				b.SetValidation(batchOpts)
+				b.GetHeader().EffectiveEntryDate = "991399"
+			}
+			for i := range f.IATBatches {
+				f.IATBatches[i].SetValidation(batchOpts)
+				f.IATBatches[i].Header.EffectiveEntryDate = "991399"
+			}
+			credit, _, err := f.SegmentFile(nil)
+			require.NoError(t, err, msg)
+			if f.IsADV() {
+				require.Positive(t, credit.ADVControl.TotalCreditEntryDollarAmountInFile, msg)
+				require.Equal(t, f.ADVControl.TotalCreditEntryDollarAmountInFile, credit.ADVControl.TotalCreditEntryDollarAmountInFile, msg)
+			} else {
+				require.Positive(t, credit.Control.TotalCreditEntryDollarAmountInFile, msg)
+				require.Equal(t, f.Control.TotalCreditEntryDollarAmountInFile, credit.Control.TotalCreditEntryDollarAmountInFile, msg)
+			}
+			require.Equal(t, &ValidateOpts{CustomTraceNumbers: true}, batchOpts, msg)
+		}
+	}
+}

@@ -22,7 +22,7 @@ func TestPerform(t *testing.T) {
 		{
 			inputFilepath: filepath.Join("..", "..", "..", "test", "testdata", "ppd-debit.ach"),
 			config: fix.Config{
-				UpdateEED: "20251224",
+				UpdateEED: "251224",
 			},
 			expectedFilepath: filepath.Join("..", "..", "..", "test", "testdata", "ppd-debit.ach.fix.expected"),
 		},

@@ -484,6 +484,10 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 			continue
 		}
 
+		// Convert other date formats to YYMMDD before build validates the header.
+		if t, err := datetimeParse(batch.Header.EffectiveEntryDate); err == nil {
+			batch.Header.EffectiveEntryDate = t.Format("060102")
+		}
 		if err := batch.build(); err != nil {
 			return batch.Error("Invalid Batch", err, batch.Header.ID)
 		}
@@ -516,6 +520,9 @@ func (f *File) setBatchesFromJSON(bs []byte) error {
 			e.Addenda99.SetValidation(f.validateOpts)
 		}
 
+		if t, err := datetimeParse(iatBatch.Header.EffectiveEntryDate); err == nil {
+			iatBatch.Header.EffectiveEntryDate = t.Format("060102")
+		}
 		if err := iatBatch.build(); err != nil {
 			return iatBatch.Error("from JSON", err)
 		}
@@ -1532,6 +1539,10 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 
 				dbh := createSegmentFileBatchHeader(AutomatedAccountingAdvices, bh)
 				debitBatch, _ = NewBatch(dbh)
+				if opts := f.segmentValidateOpts(segmentBatchOpts(batch)); opts != nil {
+					creditBatch.SetValidation(opts)
+					debitBatch.SetValidation(opts)
+				}
 
 				entries := batch.GetADVEntries()
 				for _, entry := range entries {
@@ -1568,11 +1579,11 @@ func (f *File) segmentFileBatches(creditFile, debitFile *File) error {
 					return err
 				}
 
-				// Keep the source batch's validation options, so that Create does not
+				// Keep the source validation options, so that Create does not
 				// replace custom TraceNumbers in the copied entries.
-				if core := segmentBatchCore(batch); core != nil && core.validateOpts != nil {
-					creditBatch.SetValidation(core.validateOpts)
-					debitBatch.SetValidation(core.validateOpts)
+				if opts := f.segmentValidateOpts(segmentBatchOpts(batch)); opts != nil {
+					creditBatch.SetValidation(opts)
+					debitBatch.SetValidation(opts)
 				}
 
 				entries := batch.GetEntries()
@@ -1613,7 +1624,7 @@ func (f *File) segmentFileIATBatches(creditFile, debitFile *File) {
 
 			dbh := createSegmentFileIATBatchHeader(DebitsOnly, IATBh)
 			debitIATBatch := NewIATBatch(dbh)
-			if opts := iatb.validateOpts; opts != nil {
+			if opts := f.segmentValidateOpts(iatb.validateOpts); opts != nil {
 				creditIATBatch.SetValidation(opts)
 				debitIATBatch.SetValidation(opts)
 			}
@@ -1903,6 +1914,31 @@ func cloneSegmentADVEntryDetail(entry *ADVEntryDetail) *ADVEntryDetail {
 	}
 	cp.Addenda99 = clonePtr(entry.Addenda99)
 	return cp
+}
+
+// segmentValidateOpts returns the validation options for a batch that SegmentFile
+// makes again from a source batch. It returns the source batch options when they
+// are set. If not, it returns the File options. Create on the new batch then uses
+// the same validation bypasses as the source, for example SkipAll or BypassBatchValidation.
+func (f *File) segmentValidateOpts(batchOpts *ValidateOpts) *ValidateOpts {
+	if batchOpts == nil {
+		return f.validateOpts
+	}
+	if f.validateOpts != nil && (f.validateOpts.SkipAll || f.validateOpts.BypassBatchValidation) {
+		opts := *batchOpts
+		opts.SkipAll = opts.SkipAll || f.validateOpts.SkipAll
+		opts.BypassBatchValidation = opts.BypassBatchValidation || f.validateOpts.BypassBatchValidation
+		return &opts
+	}
+	return batchOpts
+}
+
+// segmentBatchOpts returns the validation options of the source batch, or nil.
+func segmentBatchOpts(batch Batcher) *ValidateOpts {
+	if core := segmentBatchCore(batch); core != nil {
+		return core.validateOpts
+	}
+	return nil
 }
 
 // segmentBatchCore returns the Batch that a Batcher uses, or nil. It finds the
