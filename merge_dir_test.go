@@ -198,7 +198,8 @@ func TestMergeDirHelpers(t *testing.T) {
 
 			ValidateOptsExtension: ".json",
 		}
-		output := readValidateOptsFromFile("web-debit.ach", opts)
+		output, err := readValidateOptsFromFile("web-debit.ach", opts)
+		require.NoError(t, err)
 		require.NotNil(t, output)
 		require.True(t, output.RequireABAOrigin)
 		require.True(t, output.AllowMissingFileHeader)
@@ -364,6 +365,82 @@ func TestMergeDir_ValidateOptsExtension(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NotEmpty(t, merged)
+}
+
+func TestMergeDir_InvalidValidateOpts(t *testing.T) {
+	contents, err := os.ReadFile(filepath.Join("test", "testdata", "ppd-debit.ach"))
+	require.NoError(t, err)
+
+	cases := []struct {
+		name, validateOpts string
+		wantErr            bool
+	}{
+		{name: "valid", validateOpts: `{"requireABAOrigin": true}`},
+		{name: "empty file", validateOpts: ""},
+		{name: "trailing comma", validateOpts: `{"requireABAOrigin": true,}`, wantErr: true},
+		{name: "wrong type", validateOpts: `{"requireABAOrigin": "true"}`, wantErr: true},
+		{name: "cut off", validateOpts: `{"requireABAOrigin": true`, wantErr: true},
+		{name: "data after the object", validateOpts: `{} {"requireABAOrigin": true}`, wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "input.ach"), contents, 0600))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "input.validate"), []byte(tc.validateOpts), 0600))
+
+			for _, fsys := range []fs.FS{nil, os.DirFS(dir)} {
+				where := dir
+				if fsys != nil {
+					where = "."
+				}
+				merged, err := MergeDir(where, Conditions{}, &MergeDirOptions{
+					FS:                    fsys,
+					ValidateOptsExtension: ".validate",
+				})
+				if tc.wantErr {
+					require.ErrorContains(t, err, "input.validate")
+					require.Empty(t, merged)
+				} else {
+					require.NoError(t, err)
+					require.Len(t, merged, 1)
+				}
+			}
+		})
+	}
+}
+
+// readErrorFS fails when reading, but not when opening, files with the given extension.
+type readErrorFS struct {
+	fs.FS
+	ext string
+}
+
+func (f readErrorFS) Open(name string) (fs.File, error) {
+	fd, err := f.FS.Open(name)
+	if err == nil && filepath.Ext(name) == f.ext {
+		return readErrorFile{fd}, nil
+	}
+	return fd, err
+}
+
+type readErrorFile struct{ fs.File }
+
+func (readErrorFile) Read([]byte) (int, error) { return 0, errors.New("read failed") }
+
+func TestMergeDir_UnreadableValidateOpts(t *testing.T) {
+	contents, err := os.ReadFile(filepath.Join("test", "testdata", "ppd-debit.ach"))
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "input.ach"), contents, 0600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "input.validate"), []byte(`{}`), 0600))
+
+	_, err = MergeDir(".", Conditions{}, &MergeDirOptions{
+		FS:                    readErrorFS{FS: os.DirFS(dir), ext: ".validate"},
+		ValidateOptsExtension: ".validate",
+	})
+	require.ErrorContains(t, err, "input.validate")
+	require.ErrorContains(t, err, "read failed")
 }
 
 func TestMergeDir_FSSubError(t *testing.T) {
@@ -733,21 +810,25 @@ func TestReadValidateOptsFromFile_OSOpen(t *testing.T) {
 	require.NoError(t, os.WriteFile(achPath, []byte("x"), 0644))
 
 	// Missing sidecar → nil
-	opts := readValidateOptsFromFile(achPath, &MergeDirOptions{
+	opts, err := readValidateOptsFromFile(achPath, &MergeDirOptions{
 		ValidateOptsExtension: ".json",
 	})
+	require.NoError(t, err)
 	require.Nil(t, opts)
 
 	// Present sidecar via os.Open (FS == nil)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "f.json"), []byte(`{"skipAll":true}`), 0644))
-	opts = readValidateOptsFromFile(achPath, &MergeDirOptions{
+	opts, err = readValidateOptsFromFile(achPath, &MergeDirOptions{
 		ValidateOptsExtension: ".json",
 	})
+	require.NoError(t, err)
 	require.NotNil(t, opts)
 	require.True(t, opts.SkipAll)
 
 	// Empty extension → nil
-	require.Nil(t, readValidateOptsFromFile(achPath, &MergeDirOptions{}))
+	opts, err = readValidateOptsFromFile(achPath, &MergeDirOptions{})
+	require.NoError(t, err)
+	require.Nil(t, opts)
 }
 
 func TestMergeDir_ParseWorkersOverride(t *testing.T) {
